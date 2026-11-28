@@ -14,7 +14,7 @@ public class PortalApp extends Application {
         StackPane root = new StackPane(message);
         Scene scene = new Scene(root, 600, 400);
 
-        stage.setTitle("Student Innovation Idea Portal");
+        stage.setTitle("SIT Student Innovation Idea Portal");
         stage.setScene(scene);
         stage.show();
     }
