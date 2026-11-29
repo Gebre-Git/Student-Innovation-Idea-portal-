@@ -5,14 +5,28 @@ import database.DatabaseConnection;
 import model.Comment;
 
 public class CommentDemo {
+    private static final String INVALID_ID_MESSAGE = "Both IDs must be positive integers.";
+
     public static void main(String[] args) throws Exception {
         if (args.length != 2) {
             System.out.println("Usage: demo.CommentDemo <existing-idea-id> <existing-admin-id>");
             return;
         }
 
-        int ideaId = Integer.parseInt(args[0]);
-        int adminId = Integer.parseInt(args[1]);
+        int ideaId;
+        int adminId;
+        try {
+            ideaId = Integer.parseInt(args[0]);
+            adminId = Integer.parseInt(args[1]);
+        } catch (NumberFormatException exception) {
+            System.out.println(INVALID_ID_MESSAGE);
+            return;
+        }
+        if (ideaId <= 0 || adminId <= 0) {
+            System.out.println(INVALID_ID_MESSAGE);
+            return;
+        }
+
         DatabaseConnection.initialize();
         CommentDAO commentDAO = new CommentDAO();
 
