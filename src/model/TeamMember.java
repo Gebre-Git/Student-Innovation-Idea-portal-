@@ -20,7 +20,7 @@ public class TeamMember {
     }
 
     public boolean hasRole() {
-        return teamRole != null && !teamRole.isEmpty();
+        return teamRole != null && !teamRole.isBlank();
     }
 
     public int getIdeaId() { return ideaId; }
