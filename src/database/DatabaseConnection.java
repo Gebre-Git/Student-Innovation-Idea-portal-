@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.sql.Statement;
 
 public class DatabaseConnection {
@@ -12,7 +13,7 @@ public class DatabaseConnection {
     private static final String DB_URL =
             "jdbc:sqlite:database/innovation_portal.db";
 
-    public static Connection connect() throws Exception {
+    public static Connection connect() throws SQLException {
 
         Connection connection = DriverManager.getConnection(DB_URL);
 
