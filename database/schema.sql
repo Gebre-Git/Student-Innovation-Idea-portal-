@@ -3,8 +3,18 @@
 
 CREATE TABLE IF NOT EXISTS categories (
                                           category_id   INTEGER PRIMARY KEY AUTOINCREMENT,
-                                          category_name VARCHAR(50) NOT NULL UNIQUE
+                                          category_name VARCHAR(50) NOT NULL UNIQUE COLLATE NOCASE
     );
+
+INSERT OR IGNORE INTO categories (category_name) VALUES
+    ('Technology & Software'),
+    ('Education'),
+    ('Healthcare'),
+    ('Agriculture'),
+    ('Environment'),
+    ('Business & Entrepreneurship'),
+    ('Engineering'),
+    ('Social Innovation');
 
 CREATE TABLE IF NOT EXISTS users (
                                      user_id       INTEGER PRIMARY KEY AUTOINCREMENT,
