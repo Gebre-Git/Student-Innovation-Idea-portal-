@@ -1,6 +1,8 @@
+import dao.CommentDAO;
 import database.DatabaseConnection;
 import gui.PortalApp;
 import javafx.application.Application;
+import model.Comment;
 
 public class Main {
     public static void main(String[] args) {
