@@ -6,9 +6,11 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-        <module name="student-innovation-idea-portal" />
         <module name="Student Innovation Idea Project" />
       </profile>
     </annotationProcessing>
+    <bytecodeTargetLevel>
+      <module name="student-innovation-idea-portal" target="17" />
+    </bytecodeTargetLevel>
   </component>
 </project>
