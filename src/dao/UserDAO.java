@@ -1,4 +1,63 @@
 package dao;
 
+import database.DatabaseConnection;
+import model.Role;
+import model.User;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.util.Optional;
+
 public class UserDAO {
+    public boolean saveUser(User user) throws SQLException {
+        if (user == null || !user.isValid()) {
+            return false;
+        }
+
+        String sql = """
+                INSERT INTO users (full_name, email, password_hash, role)
+                VALUES (?, ?, ?, ?)
+                """;
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, user.getFullName());
+            statement.setString(2, user.getEmail());
+            statement.setString(3, user.getPasswordHash());
+            statement.setString(4, user.getRole().name());
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    public Optional<User> findByEmail(String email) throws SQLException {
+        if (email == null || email.trim().isEmpty()) {
+            throw new IllegalArgumentException("Email must not be blank.");
+        }
+
+        String sql = """
+                SELECT user_id, full_name, email, password_hash, role, created_at
+                FROM users
+                WHERE email = ?
+                """;
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, email);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    return Optional.empty();
+                }
+
+                return Optional.of(new User(
+                        rows.getInt("user_id"),
+                        rows.getString("full_name"),
+                        rows.getString("email"),
+                        rows.getString("password_hash"),
+                        Role.valueOf(rows.getString("role")),
+                        LocalDateTime.parse(rows.getString("created_at").replace(' ', 'T'))
+                ));
+            }
+        }
+    }
 }
