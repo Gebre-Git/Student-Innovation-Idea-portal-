@@ -1,0 +1,40 @@
+.root {
+    -fx-font-family: "System";
+    -fx-font-size: 14px;
+    -fx-background-color: #f5f7f8;
+    -fx-focus-color: #078170;
+    -fx-faint-focus-color: transparent;
+}
+.label, .button, .text-input, .list-cell { -fx-text-fill: #182f37; }
+.button, .combo-box, .click { -fx-cursor: hand; }
+.button, .combo-box, .text-input {
+    -fx-background-color: white;
+    -fx-background-radius: 8;
+    -fx-border-color: #d4dfe1;
+    -fx-border-radius: 8;
+    -fx-padding: 10 15;
+    -fx-graphic-text-gap: 9;
+}
+.button { -fx-font-weight: bold; }
+.button:hover, .click:hover { -fx-background-color: #f0f8f6; }
+.button:focused, .combo-box:focused, .text-input:focused { -fx-border-color: #17aa90; }
+.primary { -fx-background-color: #087968; -fx-text-fill: white; -fx-border-color: transparent; }
+.primary:hover { -fx-background-color: #056051; }
+.danger { -fx-background-color: #b93643; -fx-text-fill: white; -fx-border-color: transparent; }
+.danger:hover { -fx-background-color: #962735; }
+.link, .nav, .click { -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 4; }
+.link { -fx-text-fill: #047565; -fx-font-size: 13px; }
+.nav { -fx-text-fill: #d3e6e5; -fx-padding: 12 16; -fx-alignment: center-left; -fx-graphic-text-gap: 14; -fx-font-weight: normal; -fx-font-size: 15; }
+.nav:hover { -fx-background-color: #214b4b; }
+.selected, .selected:hover { -fx-text-fill: white; -fx-background-color: #117b6d; -fx-font-weight: bold; }
+.click { -fx-alignment: center-left; -fx-padding: 0; -fx-font-weight: normal; }
+.panel { -fx-background-color: white; -fx-background-radius: 14; -fx-border-color: #dfe6e8; -fx-border-radius: 14; -fx-effect: dropshadow(gaussian, #132e3808, 5, 0, 0, 2); }
+.combo-box { -fx-padding: 5 6; }
+.text-input { -fx-prompt-text-fill: #728088; -fx-highlight-fill: #087968; }
+.text-area .content { -fx-background-color: white; -fx-padding: 0; }
+.scroll-pane, .scroll-pane > .viewport, .scroll-bar { -fx-background-color: transparent; -fx-padding: 0; }
+.scroll-bar .thumb { -fx-background-color: #c7d4d5; -fx-background-radius: 10; }
+.list-cell:filled:selected, .list-cell:filled:hover { -fx-background-color: #dff4ee; -fx-text-fill: #075949; }
+.combo-box > .list-cell { -fx-background-color: transparent; }
+.combo-box:disabled { -fx-opacity: .84; -fx-background-color: #f4f6f7; }
+.combo-box:disabled .list-cell { -fx-opacity: 1; -fx-text-fill: #465965; }

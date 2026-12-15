@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if command -v mvn >/dev/null && command -v java >/dev/null; then
+    exec mvn compile javafx:run
+fi
+if [ -x target/SIT-Portal/Launch ]; then
+    exec ./target/SIT-Portal/Launch
+fi
+echo 'Install JDK 17 or later and Maven to run the JavaFX project from source.' >&2
+exit 1
