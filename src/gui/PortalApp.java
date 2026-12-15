@@ -1,21 +1,665 @@
 package gui;
 
 import javafx.application.Application;
-import javafx.scene.Scene;
-import javafx.scene.control.Label;
-import javafx.scene.layout.StackPane;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+import javafx.geometry.*;
+import javafx.scene.*;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
 import javafx.stage.Stage;
+import model.Role;
+import static model.Role.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import static gui.Workspace.*;
+import static gui.Workspace.Status.*;
+import static gui.Art.icon;
 
 public class PortalApp extends Application {
-
-    @Override
-    public void start(Stage stage) {
-        Label message = new Label("Welcome to Student Innovation Idea Portal!");
-        StackPane root = new StackPane(message);
-        Scene scene = new Scene(root, 600, 400);
-
+    static final String INK="#172f37", MUTED="#60737d", GREEN="#067667", WHITE="#ffffff", RED="#b52e40";
+    static final String DASH="Dashboard", MY="My Ideas", TEAMS="My Teams", BROWSE="Browse Ideas",
+        SUBMIT="Submit an Idea", QUEUE="Review Queue", ALL="All Ideas", ASSIGNED="Assigned Ideas",
+        USERS="Users", CATS="Categories";
+    static final double MAX=Double.MAX_VALUE;
+    final Workspace db=new Workspace();
+    Person user;
+    String page=DASH, keyword="", category="All categories", status="All statuses";
+    StackPane root=new StackPane();
+    VBox content;
+    Stage stage;
+    @Override public void start(Stage window) {
+        stage=window;
+        var scene=new Scene(root,1440,900);
+        scene.getStylesheets().add(getClass().getResource("portal.css").toExternalForm());
         stage.setTitle("SIT Student Innovation Idea Portal");
+        stage.setMinWidth(1190);
+        stage.setMinHeight(740);
         stage.setScene(scene);
+        auth(false);
         stage.show();
+    }
+
+    static Label label(String text,int size,String color,boolean bold) {
+        Label l=new Label(text);
+        l.setStyle("-fx-font-size:"+size+"px;-fx-text-fill:"+color+";-fx-font-weight:"+(bold?"bold":"normal")+";");
+        l.setMinHeight(Region.USE_PREF_SIZE);
+        return l;
+    }
+    static Label title(String text) { return label(text,19,INK,true); }
+    static Label wrappedTitle(String text) { var l=title(text); l.setWrapText(true); return l; }
+    static Label small(String text) { return label(text,13,MUTED,false); }
+    static Label body(String text) {
+        var l=label(text,15,"#435a63",false);
+        l.setWrapText(true);
+        l.setLineSpacing(4);
+        return l;
+    }
+    static <T extends Region> T grow(T node) {
+        HBox.setHgrow(node,Priority.ALWAYS);
+        node.setMaxWidth(MAX);
+        return node;
+    }
+    static <T extends Region> T width(T n,double w) {
+        n.setMinWidth(w);
+        n.setPrefWidth(w);
+        n.setMaxWidth(w);
+        return n;
+    }
+    static HBox row(double gap,Node... nodes) {
+        HBox h=new HBox(gap,nodes);
+        h.setAlignment(Pos.CENTER_LEFT);
+        return h;
+    }
+    static VBox col(double gap,Node... nodes) {
+        var v=new VBox(gap,nodes);
+        v.setAlignment(Pos.CENTER_LEFT);
+        return v;
+    }
+    static Region space() { return grow(new Region()); }
+    static Region line() {
+        Region r=new Region();
+        r.setStyle("-fx-background-color:#e8edef;");
+        r.setMinHeight(1);
+        r.setPrefHeight(1);
+        return r;
+    }
+    static VBox panel(Node... nodes) {
+        var v=col(16,nodes);
+        v.setPadding(new Insets(23));
+        v.getStyleClass().add("panel");
+        return v;
+    }
+    static Button button(String text,String style,String glyph,Runnable action) {
+        Button b=new Button(text);
+        if(!style.isEmpty()) b.getStyleClass().add(style);
+        if(!glyph.isEmpty()) b.setGraphic(icon(glyph,style.equals("primary")?WHITE:GREEN,18));
+        b.setOnAction(e->action.run());
+        b.setMinSize(Region.USE_PREF_SIZE,Region.USE_PREF_SIZE);
+        return b;
+    }
+    static Button primary(String text,Runnable action) { return button(text,"primary","",action); }
+    static Button link(String text,Runnable action) { return button(text,"link","",action); }
+    static Button clickable(HBox h,Runnable action) {
+        Button b=button("","click","",action);
+        b.setGraphic(h);
+        h.prefWidthProperty().bind(b.widthProperty().subtract(4));
+        b.setMinWidth(0);
+        b.setPrefWidth(100);
+        b.setMaxWidth(MAX);
+        return b;
+    }
+    static StackPane tile(Node n,String bg,int size,int radius) {
+        var s=width(new StackPane(n),size);
+        s.setMinHeight(size);
+        s.setMaxHeight(size);
+        s.setStyle("-fx-background-color:"+bg+";-fx-background-radius:"+radius+";");
+        return s;
+    }
+    static StackPane avatar(Person p,int size) {
+        String[] words=p.name.split("\\s+");
+        String initials=(""+words[0].charAt(0)+(words.length>1?words[words.length-1].charAt(0):"")).toUpperCase(Locale.ROOT);
+        String[] colors={"#fbe4c9","#d9eee8","#e7e1fc","#dcebf9","#f9dfe5"};
+        return tile(label(initials,size/3,INK,true),colors[Math.floorMod(p.name.charAt(0)-'H',5)],size,size);
+    }
+    static String role(Role r) { return r.name().charAt(0)+r.name().substring(1).toLowerCase(Locale.ROOT); }
+    static String date(LocalDateTime t) { return t.format(DateTimeFormatter.ofPattern("MMM d, yyyy",Locale.ENGLISH)); }
+    static String stamp(Event e) { return e.actor()+"   ·   "+date(e.time())+"   "+e.time().format(DateTimeFormatter.ofPattern("HH:mm")); }
+    static Label badge(Status status) {
+        String[] colors=switch(status){
+            case SUBMITTED -> new String[]{"#e7f1ff","#255ca6"};
+            case UNDER_REVIEW -> new String[]{"#fff3d6","#905b08"};
+            case APPROVED -> new String[]{"#def6ea","#10734d"};
+            case REJECTED -> new String[]{"#ffe6e9",RED};
+        };
+        var l=label(status.label,12,colors[1],true);
+        l.setGraphic(tile(new Region(),colors[1],7,7));
+        l.setGraphicTextGap(6);
+        l.setStyle(l.getStyle()+"-fx-background-color:"+colors[0]+";-fx-background-radius:20;-fx-padding:5 10;");
+        return l;
+    }
+    static StackPane symbol(Idea i) {
+        String[] spec=switch(i.category){
+            case "Agriculture" -> new String[]{"leaf","#dcf3e7","#18835d"};
+            case "Education" -> new String[]{"book","#e6efff","#426cc9"};
+            case "Environment" -> new String[]{"recycle","#eee8ff","#7253c5"};
+            case "Technology & Software" -> new String[]{"bus","#def1f9","#287fa5"};
+            case "Engineering" -> new String[]{"sun","#fff2d6","#ae7008"};
+            default -> new String[]{"bulb","#e2f4ed",GREEN};
+        };
+        return tile(icon(spec[0],spec[2],23),spec[1],44,11);
+    }
+    static ScrollPane scroll(Region r) {
+        var s=new ScrollPane(r);
+        s.setFitToWidth(true);
+        s.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        return s;
+    }
+    Button nav(String text,String glyph) {
+        var b=button(text,"nav","",()->go(text));
+        b.setGraphic(icon(glyph,page.equals(text)?WHITE:"#c4ddda",20));
+        if(page.equals(text)) b.getStyleClass().add("selected");
+        b.setMaxWidth(MAX);
+        return b;
+    }
+    VBox sidebar() {
+        var sit=label("SIT",34,WHITE,true);
+        sit.setStyle(sit.getStyle()+"-fx-font-family:serif;");
+        var name=col(5,sit,label("Student Innovation\nIdea Portal",17,WHITE,true));
+        name.setPadding(new Insets(10,12,25,12));
+        var bar=width(col(7,name,nav(DASH,"home")),244);
+        bar.setAlignment(Pos.TOP_LEFT);
+        bar.setStyle("-fx-background-color:#103737;");
+        bar.setPadding(new Insets(19,16,22,16));
+        switch(user.role){
+            case STUDENT -> bar.getChildren().addAll(nav(BROWSE,"browse"),nav(MY,"bulb"),nav(TEAMS,"team"));
+            case HELPER -> bar.getChildren().add(nav(ASSIGNED,"bulb"));
+            case ADMIN -> bar.getChildren().addAll(nav(QUEUE,"queue"),nav(ALL,"bulb"),nav(CATS,"categories"),nav(USERS,"team"));
+        }
+        var filler=new Region();
+        VBox.setVgrow(filler,Priority.ALWAYS);
+        var exit=button("Sign out","nav","",()->auth(false));
+        exit.setGraphic(icon("exit","#d1e0df",20));
+        exit.setMaxWidth(MAX);
+        var divider=line();
+        divider.setOpacity(.16);
+        bar.getChildren().addAll(filler,divider,exit);
+        return bar;
+    }
+    VBox identity() {
+        var name=label(user.name,14,INK,true);
+        name.setMaxWidth(230);
+        return col(1,name,small(role(user.role)));
+    }
+    void shell(String heading) {
+        var date=LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy",Locale.ENGLISH));
+        var divider=width(new Region(),1);
+        divider.setStyle("-fx-background-color:#e0e7e9;");
+        divider.setMaxHeight(34);
+        var top=row(24,label(heading,24,INK,true),space(),row(9,icon("calendar",MUTED,17),small(date)),divider,
+            row(11,avatar(user,40),identity()));
+        top.setPadding(new Insets(0,36,0,36));
+        top.setPrefHeight(82);
+        top.setStyle("-fx-background-color:white;-fx-border-color:#e1e7e9;-fx-border-width:0 0 1 0;");
+        content=col(22);
+        content.setPadding(new Insets(28,36,30,36));
+        var center=new BorderPane(scroll(content),top,null,null,null);
+        root.getChildren().setAll(row(0,sidebar(),grow(center)));
+    }
+    void go(String target) {
+        page=target;
+        keyword="";
+        category="All categories";
+        status="All statuses";
+        render();
+    }
+    void render() {
+        shell(page);
+        switch(page) {
+            case DASH -> dashboard();
+            case SUBMIT -> submitForm();
+            case USERS,CATS -> manage();
+            default -> listing();
+        }
+    }
+    List<Idea> select(String view) {
+        return db.ideas.stream().filter(i->i.canRead(user)).filter(i->switch(view){
+            case MY -> i.author==user;
+            case TEAMS -> i.team.contains(user) && i.author!=user;
+            case QUEUE -> i.open();
+            default -> true;
+        }).toList();
+    }
+    Button submitButton() { return button(SUBMIT,"primary","plus",()->go(SUBMIT)); }
+    StackPane hero() {
+        var intro=col(11,width(label("Welcome back, "+user.name.split(" ")[0]+"!",30,INK,true),440),
+            label("Here’s what’s happening with your ideas and teams.",15,"#416261",false),
+            row(0,submitButton()));
+        intro.setAlignment(Pos.CENTER_LEFT);
+        intro.setPadding(new Insets(0,0,0,32));
+        VBox.setMargin(intro.getChildren().get(2),new Insets(10,0,0,0));
+        var art=new Art().campus();
+        var hero=new StackPane(art,intro);
+        StackPane.setAlignment(art,Pos.CENTER_RIGHT);
+        hero.setStyle("-fx-background-color:linear-gradient(to right,#e1f5ee,#cbece1);-fx-background-radius:16;");
+        var clip=new javafx.scene.shape.Rectangle();
+        clip.widthProperty().bind(hero.widthProperty());
+        clip.heightProperty().bind(hero.heightProperty());
+        clip.setArcWidth(32);
+        clip.setArcHeight(32);
+        hero.setClip(clip);
+        return hero;
+    }
+    HBox section(String name,int count) {
+        var n=label(""+count,13,GREEN,true);
+        n.setStyle(n.getStyle()+"-fx-background-color:#e8f5f0;-fx-padding:3 8;-fx-background-radius:9;");
+        return row(10,title(name),n,space(),link("View all",()->go(name)));
+    }
+    Node empty(String text) {
+        var box=row(12,icon("bulb",GREEN,22),body(text));
+        box.setPadding(new Insets(18,0,18,0));
+        return box;
+    }
+    VBox summary(String name) {
+        var items=select(name);
+        var v=panel(section(name,items.size()));
+        v.setSpacing(0);
+        v.setPadding(new Insets(19,22,12,22));
+        VBox.setMargin(v.getChildren().get(0),new Insets(0,0,10,0));
+        if(items.isEmpty()) v.getChildren().add(empty(name.equals(MY)?"Your submitted ideas will appear here.":"Browse ideas to join your first team."));
+        for(Idea i:items.stream().limit(3).toList()){
+            boolean team=name.equals(TEAMS);
+            var text=col(5,label(i.title,15,INK,true),small(team?i.team.size()+" members":i.category));
+            text.setMinWidth(0);
+            var r=row(14,symbol(i),grow(text));
+            if(team) {
+                HBox faces=row(-7);
+                for(Person p:i.team.stream().limit(3).toList()){
+                    var a=avatar(p,30);
+                    a.setStyle(a.getStyle()+"-fx-border-color:white;-fx-border-width:2;-fx-border-radius:30;");
+                    faces.getChildren().add(a);
+                }
+                r.getChildren().add(faces);
+            } else r.getChildren().add(width(row(0,badge(i.status)),125));
+            r.getChildren().add(icon("right",MUTED,16));
+            r.setPrefHeight(team && items.size()<3?91:76);
+            if(i!=items.get(0)) v.getChildren().add(line());
+            v.getChildren().add(clickable(r,()->detail(i)));
+        }
+        if(name.equals(TEAMS) && items.size()<3){
+            var browse=button("Browse Ideas","link","browse",()->go(BROWSE));
+            var r=row(0,browse);
+            r.setAlignment(Pos.CENTER);
+            r.setPrefHeight(50);
+            v.getChildren().addAll(line(),r);
+        }
+        return v;
+    }
+    void dashboard() {
+        if(user.role!=STUDENT){ staff(); return; }
+        var ideas=summary(MY);
+        var teams=summary(TEAMS);
+        var cards=row(22,ideas,teams);
+        ideas.setAlignment(Pos.TOP_LEFT);
+        teams.setAlignment(Pos.TOP_LEFT);
+        ideas.prefWidthProperty().bind(cards.widthProperty().subtract(22).multiply(.58));
+        teams.prefWidthProperty().bind(cards.widthProperty().subtract(22).multiply(.42));
+        var activity=panel(title("Recent Activity"));
+        activity.setPadding(new Insets(20,23,12,23));
+        activity.setSpacing(5);
+        for(var a:db.feed.stream().filter(a->a.idea().team.contains(user)&&(a.audience()==null||a.audience()==user)).limit(3).toList()){
+            var age=java.time.Duration.between(a.time(),LocalDateTime.now());
+            String time=age.toDays()>0?age.toDays()+"d ago":age.toHours()>0?age.toHours()+"h ago":age.toMinutes()>0?age.toMinutes()+"m ago":"Just now";
+            var text=row(0,label(a.description(),14,MUTED,false),label(a.idea().title,14,INK,true));
+            text.setMinWidth(0);
+            var r=row(13,tile(icon(a.icon(),GREEN,16),"#e9f6f1",32,20),grow(text),small(time));
+            r.setPrefHeight(43);
+            activity.getChildren().add(clickable(r,()->detail(a.idea())));
+        }
+        if(activity.getChildren().size()==1) activity.getChildren().add(empty("New team activity will appear here."));
+        content.getChildren().addAll(hero(),cards,activity);
+    }
+    static TextField input(String prompt) {
+        var t=new TextField();
+        t.setPromptText(prompt);
+        return t;
+    }
+    static VBox field(String text,Control control) {
+        control.setMaxWidth(MAX);
+        return col(8,label(text,14,INK,true),control);
+    }
+    static <T> ComboBox<T> combo(Collection<T> items,T value) {
+        ComboBox<T> c=new ComboBox<>();
+        c.getItems().setAll(items);
+        c.setValue(value);
+        c.setVisibleRowCount(10);
+        return c;
+    }
+    static Label error() {
+        Label l=label("",13,RED,true);
+        l.setWrapText(true);
+        l.visibleProperty().bind(l.textProperty().isNotEmpty());
+        l.managedProperty().bind(l.visibleProperty());
+        return l;
+    }
+    void toast(String text) {
+        var t=row(10,icon("check",WHITE,18),label(text,14,WHITE,true));
+        t.setMaxSize(Region.USE_PREF_SIZE,Region.USE_PREF_SIZE);
+        t.setStyle("-fx-padding:14 21;-fx-background-color:#12594c;-fx-background-radius:10;");
+        StackPane.setAlignment(t,Pos.BOTTOM_CENTER);
+        StackPane.setMargin(t,new Insets(25));
+        root.getChildren().add(t);
+        var timer=new PauseTransition(Duration.seconds(3));
+        timer.setOnFinished(e->root.getChildren().remove(t));
+        timer.play();
+    }
+    void auth(boolean register) {
+        user=null;
+        var email=input("name@sit.edu");
+        var pass=new PasswordField();
+        pass.setPromptText(register?"At least 6 characters":"Enter your password");
+        var name=input("First and last name");
+        var err=error();
+        var form=width(panel(label(register?"Create an account":"Sign in",28,INK,true),
+            body(register?"Registration creates a student account. Staff roles are assigned by an admin.":"Use your portal email and password to continue.")),460);
+        form.setMaxHeight(Region.USE_PREF_SIZE);
+        form.setPadding(new Insets(34));
+        if(register) form.getChildren().add(field("Full name",name));
+        var action=primary(register?"Create account":"Sign in",()->{
+            var address=email.getText().strip().toLowerCase(Locale.ROOT);
+            var password=pass.getText();
+            var found=db.people.stream().filter(p->p.email.equalsIgnoreCase(address)).findFirst();
+            if(register && (name.getText().isBlank()||name.getText().length()>100)) err.setText("Enter your full name in 100 characters or fewer.");
+            else if(!address.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+") || address.length()>255) err.setText("Enter a valid email address.");
+            else if(password.isBlank() || register && password.length()<6) err.setText(register?"Use at least 6 characters.":"Enter your password.");
+            else if(register && found.isPresent()) err.setText("This email is registered. Sign in instead.");
+            else if(!register && (found.isEmpty()||!found.get().password.equals(password))) err.setText("Email or password is incorrect. Try again.");
+            else {
+                user=register?new Person(name.getText().strip(),address,password,STUDENT):found.get();
+                if(register) db.people.add(user);
+                go(DASH);
+                if(register) toast("Student account created");
+            }
+        });
+        action.setMaxWidth(MAX);
+        action.setDefaultButton(true);
+        var toggle=row(3,small(register?"Already registered?":"New to the portal?"),link(register?"Sign in":"Create an account",()->auth(!register)));
+        toggle.setAlignment(Pos.CENTER);
+        form.getChildren().addAll(field("Email",email),field("Password",pass),err,action,toggle);
+        if(!register) {
+            form.getChildren().addAll(line(),label("Prototype accounts  ·  Password: portal",13,MUTED,true));
+            var accounts=col(5);
+            for(var p:List.of(db.student,db.admin,db.helper))
+                accounts.getChildren().add(row(10,width(small(role(p.role)),80),small(p.email)));
+            form.getChildren().add(accounts);
+        }
+        var brand=col(14,label("SIT",40,GREEN,true),label("Student Innovation\nIdea Portal",42,INK,true),new Art().campus());
+        brand.setAlignment(Pos.CENTER_LEFT);
+        var layout=row(72,brand,form);
+        layout.setAlignment(Pos.CENTER);
+        layout.setStyle("-fx-background-color:linear-gradient(to bottom right,#dff4ed,#f5f8f7);");
+        root.getChildren().setAll(layout);
+    }
+    void submitForm() {
+        var name=input("Give your idea a clear title");
+        var desc=new TextArea();
+        desc.setWrapText(true);
+        desc.setPromptText("What problem are you solving, and how will your idea work?");
+        desc.setPrefRowCount(8);
+        var cat=combo(db.categories,null);
+        cat.getItems().add("Other");
+        cat.setPromptText("Select a category");
+        var other=input("New category name");
+        var extra=field("Category name",other);
+        extra.visibleProperty().bind(cat.valueProperty().isEqualTo("Other"));
+        extra.managedProperty().bind(extra.visibleProperty());
+        var err=error();
+        var save=primary("Submit Idea",()->{
+            String c=extra.isVisible()?other.getText().strip():cat.getValue();
+            if(name.getText().isBlank() || name.getLength()>200) err.setText("Enter a title of up to 200 characters.");
+            else if(desc.getText().isBlank()) err.setText("Describe your idea before submitting.");
+            else if(c==null || !validCategory(c)) err.setText("Choose a category or enter a specific name of up to 50 characters.");
+            else {
+                var categoryName=db.categories.stream().filter(c::equalsIgnoreCase).findFirst().orElse(c);
+                var i=db.submit(user,name.getText().strip(),desc.getText().strip(),categoryName);
+                page=MY;
+                keyword=""; category="All categories"; status="All statuses";
+                detail(i);
+                toast("Idea submitted • You’re on the team");
+            }
+        });
+        var form=panel(title("Idea information"),line(),field("Title",name),field("Description",desc),field("Category",cat),extra,err,
+            row(12,space(),button("Cancel","","",()->go(DASH)),save));
+        var info=width(panel(title("After submission"),badge(SUBMITTED),body("You’ll automatically join the team. Track the review and read admin feedback in My Ideas.")),300);
+        var layout=row(22,grow(form),info);
+        layout.setAlignment(Pos.TOP_LEFT);
+        info.setMaxHeight(Region.USE_PREF_SIZE);
+        content.getChildren().add(layout);
+    }
+    void staff() {
+        if(user.role==HELPER) {
+            content.getChildren().addAll(row(12,title("Assigned to you"),space(),link("View all",()->go(ASSIGNED))),
+                body("Open an idea to view its full description, team and review history."));
+            if(select(ASSIGNED).isEmpty()) content.getChildren().add(empty("No ideas assigned yet."));
+            for(Idea i:select(ASSIGNED)){
+                var feedback=i.feedback.isEmpty()?"No admin feedback yet.":i.feedback.get(0).text();
+                content.getChildren().add(panel(row(12,symbol(i),grow(title(i.title)),badge(i.status),link("View idea",()->detail(i))),
+                    line(),body("Team  •  "+members(i)),label("Latest admin feedback",14,INK,true),body(feedback)));
+            }
+            return;
+        }
+        var counts=row(18);
+        for(Status s:Status.values()){
+            var card=panel(badge(s),label(""+db.ideas.stream().filter(i->i.status==s).count(),30,INK,true));
+            card.setPrefWidth(1);
+            counts.getChildren().add(grow(card));
+        }
+        content.getChildren().add(counts);
+        for(String view:List.of(QUEUE,ALL)){
+            var items=new ArrayList<>(select(view));
+            if(view.equals(QUEUE)) Collections.reverse(items);
+            var v=panel(row(10,title(view.equals(QUEUE)?QUEUE:"Recent Submissions"),small(view.equals(QUEUE)?"Oldest first":"Newest first"),space(),link("View all",()->go(view))));
+            v.setSpacing(15);
+            if(items.isEmpty()) v.getChildren().add(empty("Nothing waiting for review."));
+            for(Idea i:items.stream().limit(3).toList()) v.getChildren().add(clickable(row(14,symbol(i),grow(col(4,label(i.title,15,INK,true),small(i.category))),
+                width(small(i.author.name),155),width(small(date(i.history.get(0).time())),122),width(row(0,badge(i.status)),145),icon("right",GREEN,18)),()->detail(i)));
+            content.getChildren().add(v);
+        }
+    }
+    String members(Idea i) { return i.team.stream().map(p->p.name).collect(Collectors.joining(", ")); }
+    void listing() {
+        var search=input("Search by title, description or submitter");
+        search.setText(keyword);
+        var cats=combo(db.categories,category);
+        cats.getItems().add(0,"All categories");
+        cats.setValue(category);
+        var states=combo(Arrays.stream(Status.values()).filter(s->!page.equals(QUEUE)||s==SUBMITTED||s==UNDER_REVIEW).map(Status::toString).toList(),status);
+        states.getItems().add(0,"All statuses");
+        states.setValue(status);
+        var filters=row(12,icon("search",MUTED,20),grow(search),width(cats,258),width(states,175),link("Reset",()->go(page)));
+        search.setMinWidth(95);
+        if(user.role==STUDENT && !page.equals(TEAMS)) filters.getChildren().add(submitButton());
+        var results=col(14);
+        Runnable refresh=()->{
+            keyword=search.getText();
+            category=cats.getValue();
+            status=states.getValue();
+            var items=select(page).stream().filter(i->(category.equals("All categories")||category.equals(i.category))
+                && (status.equals("All statuses")||status.equals(i.status.label))
+                && (i.title+" "+i.description+" "+i.author.name).toLowerCase(Locale.ROOT).contains(keyword.strip().toLowerCase(Locale.ROOT))).toList();
+            results.getChildren().setAll(small(items.size()+(items.size()==1?" idea":" ideas")));
+            if(items.isEmpty()) results.getChildren().add(panel(empty(select(page).isEmpty()?"No ideas here yet.":"No matching ideas. Try another keyword or reset the filters.")));
+            for(Idea i:items){
+                var actions=row(12,grow(small(i.category+"   •   "+i.author+"   •   "+i.team.size()+" "+(i.team.size()==1?"member":"members"))),
+                    link(user.role==ADMIN && i.open()?"Review idea":"View idea",()->detail(i)));
+                if(user.role==STUDENT && !i.team.contains(user)) actions.getChildren().add(primary("Join team",()->join(i)));
+                var text=label(i.description.replace('\n',' '),14,MUTED,false);
+                text.setMinWidth(0);
+                var item=panel(row(13,symbol(i),grow(title(i.title)),badge(i.status)),text,actions);
+                item.setSpacing(9);
+                item.setPadding(new Insets(16,22,16,22));
+                results.getChildren().add(item);
+            }
+        };
+        search.textProperty().addListener((o,a,b)->refresh.run());
+        cats.setOnAction(e->refresh.run());
+        states.setOnAction(e->refresh.run());
+        content.getChildren().addAll(filters,results);
+        var loading=new ProgressIndicator();
+        loading.setMaxSize(22,22);
+        results.getChildren().add(row(12,loading,small("Loading ideas…")));
+        var owner=content;
+        javafx.application.Platform.runLater(()->{if(content==owner && user!=null) refresh.run();});
+    }
+    void dialog(String heading,String message,String accept,boolean dangerous,Node extra,Runnable action) {
+        StackPane veil=new StackPane();
+        var base=root.getChildren().get(0);
+        root.getChildren().setAll(base);
+        base.setDisable(true);
+        base.setOpacity(1);
+        Runnable close=()->{root.getChildren().remove(veil);base.setDisable(false);};
+        var cancel=button("Cancel","","",close);
+        cancel.setCancelButton(true);
+        var ok=button(accept,dangerous?"danger":"primary","",()->{close.run();action.run();});
+        var box=width(panel(title(heading),body(message)),460);
+        if(extra!=null) box.getChildren().add(extra);
+        box.getChildren().add(row(10,space(),cancel,ok));
+        box.setMaxHeight(Region.USE_PREF_SIZE);
+        veil.setStyle("-fx-background-color:rgba(8,30,35,0.42);");
+        veil.getChildren().add(box);
+        root.getChildren().add(veil);
+        cancel.requestFocus();
+    }
+    void join(Idea i) {
+        dialog("Join this team?","You’ll become a member of “"+i.title+"” and see its updates in My Teams.","Join team",false,null,()->{
+            db.join(user,i);
+            go(TEAMS);
+            toast("Team joined");
+        });
+    }
+    void detail(Idea i) {
+        if(!i.canRead(user)) throw new IllegalArgumentException();
+        shell(user.role==ADMIN?"Idea Review":"Idea Details");
+        var top=row(14,button("Back to "+page,"link","back",this::render),space());
+        if(user.role==STUDENT && !i.team.contains(user)) top.getChildren().add(primary("Join team",()->join(i)));
+        var description=panel(row(14,symbol(i),grow(wrappedTitle(i.title)),badge(i.status)),
+            body(i.category+"   •   Submitted by "+i.author+"   •   "+date(i.history.get(0).time())),line(),body(i.description));
+        var left=col(20,description);
+        left.setAlignment(Pos.TOP_LEFT);
+        var history=panel(title("Status History"));
+        for(Event e:i.history){
+            var dot=tile(tile(new Region(),GREEN,9,9),"#daf1ec",19,19);
+            history.getChildren().add(row(12,dot,col(5,label(e.text(),14,INK,true),small(stamp(e)))));
+        }
+        var team=panel(title("Team Members ("+i.team.size()+")"));
+        for(Person p:i.team) team.getChildren().add(row(10,avatar(p,32),grow(label(p.name,14,INK,true)),small(i.author==p?"Submitter":"Member")));
+        var right=width(col(20,history,team),355);
+        right.setAlignment(Pos.TOP_LEFT);
+        if(user.role==ADMIN) {
+            var helpers=combo(db.people.stream().filter(p->p.role==HELPER).toList(),i.helper);
+            helpers.setPromptText("Select a helper");
+            helpers.setMinWidth(90);
+            var assign=primary("Assign",()->{
+                i.assign(user,helpers.getValue());
+                detail(i);
+                toast("Helper assigned");
+            });
+            assign.disableProperty().bind(helpers.valueProperty().isNull().or(helpers.valueProperty().isEqualTo(i.helper)));
+            right.getChildren().add(0,panel(title("Assigned Helper"),row(8,grow(helpers),assign)));
+        } else if(i.canReadFeedback(user)) {
+            team.getChildren().addAll(line(),label("Assigned helper",14,INK,true),body(i.helper==null?"Not yet assigned":i.helper.name));
+        }
+        if(i.canReadFeedback(user)) {
+            var comments=panel(title("Admin Feedback"));
+            if(user.role==ADMIN) {
+                var note=new TextArea();
+                note.setPromptText("Feedback for the team and assigned helper");
+                note.setWrapText(true);
+                note.setPrefRowCount(3);
+                var err=error();
+                note.textProperty().addListener((o,a,b)->err.setText(""));
+                var actions=row(10,button("Post comment","","",()->{
+                    if(note.getText().isBlank()){err.setText("Enter a comment to post.");return;}
+                    i.comment(user,note.getText(),LocalDateTime.now());
+                    db.log(i,"Admin left feedback on ","chat",null,LocalDateTime.now());
+                    detail(i);
+                    toast("Comment posted");
+                }),space());
+                Consumer<Status> decide=next->{
+                    var reason=note.getText().strip();
+                    if(next==REJECTED && reason.isEmpty()){err.setText("Explain the rejection in the feedback field first.");return;}
+                    String verb=next==APPROVED?"Approve":next==REJECTED?"Reject":"Start review";
+                    dialog(verb+"?","“"+i.title+"” will move to "+next+"."+(next!=UNDER_REVIEW?" This decision is final.":"")+
+                        (reason.isEmpty()?"":" Your feedback will be shared with the team and helper."),verb,next==REJECTED,null,()->{
+                            i.change(user,next,reason,LocalDateTime.now());
+                            db.log(i,next+"  •  ","check",null,LocalDateTime.now());
+                            detail(i);
+                            toast("Status updated to "+next);
+                        });
+                };
+                if(i.status==SUBMITTED) actions.getChildren().add(primary("Start review",()->decide.accept(UNDER_REVIEW)));
+                if(i.status==UNDER_REVIEW) actions.getChildren().addAll(button("Reject","danger","",()->decide.accept(REJECTED)),primary("Approve",()->decide.accept(APPROVED)));
+                comments.getChildren().addAll(note,err,actions,line());
+            }
+            if(i.feedback.isEmpty()) comments.getChildren().add(small("No feedback yet."));
+            for(Event e:i.feedback) comments.getChildren().add(col(7,small(stamp(e)),body(e.text())));
+            left.getChildren().add(comments);
+        }
+        left.setMinWidth(0);
+        left.setPrefWidth(1);
+        var layout=row(22,grow(left),right);
+        layout.setAlignment(Pos.TOP_LEFT);
+        content.getChildren().addAll(top,layout);
+    }
+    boolean validCategory(String c) {
+        return !c.isBlank() && c.length()<=50 && !List.of("other","all categories").contains(c.toLowerCase(Locale.ROOT));
+    }
+    void manage() {
+        if(user.role!=ADMIN) throw new IllegalArgumentException();
+        if(page.equals(CATS)){
+            var add=input("New category name");
+            var err=error();
+            var list=panel(row(12,grow(add),primary("Add category",()->saveCategory(null,add.getText().strip(),err))),err,line());
+            for(String c:db.categories){
+                var name=input("");
+                name.setText(c);
+                var problem=error();
+                long n=db.ideas.stream().filter(i->i.category.equals(c)).count();
+                var save=button("Save","","",()->saveCategory(c,name.getText().strip(),problem));
+                save.disableProperty().bind(name.textProperty().isEqualTo(c));
+                list.getChildren().addAll(row(18,grow(name),width(small(n+(n==1?" idea":" ideas")),92),save),problem);
+            }
+            content.getChildren().add(list);
+        } else {
+            var list=panel(title("User roles"),body("Staff access is assigned here. Existing team members, assigned helpers and the signed-in admin keep their roles."),line());
+            for(Person p:db.people){
+                var role=combo(List.of(Role.values()),p.role);
+                var save=button("Save role","","",()->dialog("Change user role?",p.name+" will have "+role(role.getValue())+" permissions at next sign-in.","Change role",false,null,()->{
+                    p.role=role.getValue();
+                    render();
+                    toast("User role updated");
+                }));
+                role.setDisable(p==user||db.ideas.stream().anyMatch(i->i.helper==p||i.team.contains(p)));
+                save.disableProperty().bind(role.valueProperty().isEqualTo(p.role));
+                list.getChildren().add(row(14,avatar(p,36),grow(label(p.name,15,INK,true)),width(small(p.email),250),width(role,150),save));
+            }
+            content.getChildren().add(list);
+        }
+    }
+    void saveCategory(String old,String name,Label err) {
+        if(!validCategory(name)||db.categories.stream().anyMatch(s->!s.equals(old)&&s.equalsIgnoreCase(name))) {
+            err.setText("Use a unique, specific category name of 1–50 characters.");
+            return;
+        }
+        if(old==null) db.categories.add(name);
+        else {
+            db.categories.set(db.categories.indexOf(old),name);
+            db.ideas.stream().filter(i->i.category.equals(old)).forEach(i->i.category=name);
+        }
+        render();
+        toast("Category saved");
     }
 }

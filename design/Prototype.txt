@@ -1,0 +1,40 @@
+SIT Student Innovation Idea Portal
+JavaFX desktop prototype • 1440 × 900
+
+Run ./run-portal in the project directory. The local Linux x86-64 build includes
+a Java runtime. To build from source, use JDK 17 or later and Maven, then run
+mvn compile javafx:run. The portable Linux archive also runs via ./Launch
+after extraction on a desktop with GTK 3 and X11 or XWayland.
+
+Use the password portal with any of these demonstration accounts.
+
+Student     hana@sit.edu
+Admin       selam@sit.edu
+Helper      dawit@sit.edu
+
+Use sample credentials only. Registration creates a student account. This
+prototype keeps credentials and edits in memory for a single run. Sign out
+to switch roles without losing changes. Closing the application resets the
+workspace. The existing SQLite database is untouched.
+
+Walkthrough
+1. As Hana, submit a new idea. Choose Other for a new category. Return to
+   My Ideas to find the submission. Open Browse Ideas, search for “tutoring”
+   and join the team. My Teams lists ideas joined from other students.
+2. As Selam, open the new idea from Recent Submissions. Select Dawit Alemu,
+   click Assign, then Start review. Add feedback and approve or reject.
+   A rejection needs an explanation. Both decisions are final.
+3. As Dawit, open the assigned idea. Check the team, decision and feedback.
+4. Sign back in as Hana to see the same review in My Ideas.
+
+Categories supports adding and renaming categories. Users supports role
+changes for accounts without existing team or helper commitments. Register
+a fresh student to try a role change.
+
+Design assets
+Portal.pdf contains the screen set and a component reference on the last page.
+The screens directory holds individual PNGs. Source components and styling
+are in src/gui. The JavaFX walkthrough in test/gui/PrototypeCheck.java runs
+on the JavaFX application thread and regenerates the screenshots. Compile it
+with the application sources, add src to the runtime class path for CSS, and
+run gui.PrototypeCheck from the repository root with JavaFX Controls available.
