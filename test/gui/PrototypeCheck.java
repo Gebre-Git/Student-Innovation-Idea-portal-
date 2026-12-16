@@ -1,5 +1,6 @@
 package gui;
 
+import dao.UserDAO;
 import javafx.application.Platform;
 import javafx.stage.Stage;
 import javafx.scene.Node;
@@ -8,8 +9,13 @@ import javafx.scene.image.WritableImage;
 import javafx.scene.layout.*;
 import java.awt.image.BufferedImage;
 import java.io.*;
+import java.nio.file.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.util.*;
 import javax.imageio.ImageIO;
+import database.DatabaseConnection;
+import security.PasswordHasher;
 import static gui.PortalApp.*;
 import static gui.Workspace.Status.*;
 
@@ -17,6 +23,8 @@ import static gui.Workspace.Status.*;
 public class PrototypeCheck {
     static PortalApp app;
     static Workspace.Idea submitted;
+    static Path databaseFile;
+    static final String TEST_PASSWORD="portal-test";
     static void check(boolean value) {
         if (!value) throw new AssertionError();
     }
@@ -32,9 +40,30 @@ public class PrototypeCheck {
     static void fire(String name) { btn(name).fire(); }
     static void login(Workspace.Person person) {
         find(TextField.class).get(0).setText(person.email);
-        find(PasswordField.class).get(0).setText("portal");
+        find(PasswordField.class).get(0).setText(TEST_PASSWORD);
         fire("Sign in");
         check(app.user==person);
+    }
+    static void seedAccounts() {
+        String sql="""
+            INSERT INTO users (full_name,email,password_hash,role) VALUES (?,?,?,?)
+            ON CONFLICT(email) DO UPDATE SET
+                full_name=excluded.full_name,
+                password_hash=excluded.password_hash,
+                role=excluded.role
+            """;
+        try(Connection connection=DatabaseConnection.connect();
+            PreparedStatement statement=connection.prepareStatement(sql)) {
+            for(Workspace.Person person:List.of(app.db.student,app.db.admin,app.db.helper)) {
+                statement.setString(1,person.name);
+                statement.setString(2,person.email);
+                statement.setString(3,PasswordHasher.hash(TEST_PASSWORD.toCharArray()));
+                statement.setString(4,person.role.name());
+                statement.executeUpdate();
+            }
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to seed prototype accounts",e);
+        }
     }
     static void snap(String name) {
         WritableImage img=app.stage.getScene().snapshot(null);
@@ -67,8 +96,17 @@ public class PrototypeCheck {
         snap("style-guide");
     }
     static void start() {
+        try {
+            databaseFile=Files.createTempFile("student-portal-check-",".db");
+            Files.deleteIfExists(databaseFile);
+            databaseFile.toFile().deleteOnExit();
+            System.setProperty("portal.database.url","jdbc:sqlite:"+databaseFile);
+        } catch(IOException e) {
+            throw new UncheckedIOException(e);
+        }
         app=new PortalApp();
         app.start(new Stage());
+        seedAccounts();
         snap("sign-in");
         fire("Sign in");
         snap("validation");
@@ -182,8 +220,25 @@ public class PrototypeCheck {
         var fields=find(TextField.class);
         fields.get(0).setText("Test Student");
         fields.get(1).setText("test@sit.edu");
-        fields.get(2).setText("sample");
+        fields.get(2).setText("sample-password");
+        fields.get(3).setText("sample-password");
         fire("Create account");
+        check(app.user.role==model.Role.STUDENT);
+        final model.User stored;
+        try {
+            stored=new UserDAO().findByEmail("test@sit.edu").orElseThrow();
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to read the registered test user",e);
+        }
+        check(!stored.getPasswordHash().equals("sample-password"));
+        fire("Sign out");
+        find(TextField.class).get(0).setText("test@sit.edu");
+        find(PasswordField.class).get(0).setText("wrong-password");
+        fire("Sign in");
+        check(app.user==null);
+        find(TextField.class).get(0).setText("test@sit.edu");
+        find(PasswordField.class).get(0).setText("sample-password");
+        fire("Sign in");
         check(app.user.role==model.Role.STUDENT);
         guide();
         System.out.println("Prototype checks passed");
