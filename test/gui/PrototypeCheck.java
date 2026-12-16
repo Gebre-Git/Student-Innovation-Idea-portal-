@@ -1,5 +1,9 @@
 package gui;
 
+import dao.CategoryDAO;
+import dao.IdeaDAO;
+import dao.IdeaMemberDAO;
+import dao.UserDAO;
 import javafx.application.Platform;
 import javafx.stage.Stage;
 import javafx.scene.Node;
@@ -8,8 +12,14 @@ import javafx.scene.image.WritableImage;
 import javafx.scene.layout.*;
 import java.awt.image.BufferedImage;
 import java.io.*;
+import java.nio.file.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.util.*;
 import javax.imageio.ImageIO;
+import database.DatabaseConnection;
+import model.TeamMember;
+import security.PasswordHasher;
 import static gui.PortalApp.*;
 import static gui.Workspace.Status.*;
 
@@ -17,6 +27,8 @@ import static gui.Workspace.Status.*;
 public class PrototypeCheck {
     static PortalApp app;
     static Workspace.Idea submitted;
+    static Path databaseFile;
+    static final String TEST_PASSWORD="portal-test";
     static void check(boolean value) {
         if (!value) throw new AssertionError();
     }
@@ -32,9 +44,53 @@ public class PrototypeCheck {
     static void fire(String name) { btn(name).fire(); }
     static void login(Workspace.Person person) {
         find(TextField.class).get(0).setText(person.email);
-        find(PasswordField.class).get(0).setText("portal");
+        find(PasswordField.class).get(0).setText(TEST_PASSWORD);
         fire("Sign in");
         check(app.user==person);
+    }
+    static void seedAccounts() {
+        String sql="""
+            INSERT INTO users (full_name,email,password_hash,role) VALUES (?,?,?,?)
+            ON CONFLICT(email) DO UPDATE SET
+                full_name=excluded.full_name,
+                password_hash=excluded.password_hash,
+                role=excluded.role
+            """;
+        try(Connection connection=DatabaseConnection.connect();
+            PreparedStatement statement=connection.prepareStatement(sql)) {
+            for(Workspace.Person person:app.db.people) {
+                statement.setString(1,person.name);
+                statement.setString(2,person.email);
+                statement.setString(3,PasswordHasher.hash(TEST_PASSWORD.toCharArray()));
+                statement.setString(4,person.role.name());
+                statement.executeUpdate();
+            }
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to seed prototype accounts",e);
+        }
+    }
+    static void seedIdeas() {
+        CategoryDAO categories=new CategoryDAO();
+        IdeaDAO ideas=new IdeaDAO();
+        UserDAO users=new UserDAO();
+        try {
+            int adminId=users.findByEmail(app.db.admin.email).orElseThrow().getUserId();
+            for(Workspace.Idea preview:app.db.ideas) {
+                int authorId=users.findByEmail(preview.author.email).orElseThrow().getUserId();
+                int categoryId=categories.findByName(preview.category).orElseThrow().getCategoryId();
+                Integer helperId=preview.helper==null
+                        ? null
+                        : users.findByEmail(preview.helper.email).orElseThrow().getUserId();
+                Integer reviewerId=preview.status==SUBMITTED ? null : adminId;
+                var createdAt=preview.history.get(0).time();
+                var updatedAt=preview.history.get(preview.history.size()-1).time();
+                var idea=new model.Idea(0,preview.title,preview.description,categoryId,authorId,
+                        helperId,reviewerId,preview.status.name(),createdAt,updatedAt);
+                if(!ideas.saveIdea(idea)) throw new IllegalStateException("Unable to seed idea: "+preview.title);
+            }
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to seed prototype ideas",e);
+        }
     }
     static void snap(String name) {
         WritableImage img=app.stage.getScene().snapshot(null);
@@ -67,8 +123,19 @@ public class PrototypeCheck {
         snap("style-guide");
     }
     static void start() {
+        try {
+            databaseFile=Files.createTempFile("student-portal-check-",".db");
+            Files.deleteIfExists(databaseFile);
+            databaseFile.toFile().deleteOnExit();
+            System.setProperty("portal.database.url","jdbc:sqlite:"+databaseFile);
+        } catch(IOException e) {
+            throw new UncheckedIOException(e);
+        }
         app=new PortalApp();
         app.start(new Stage());
+        seedAccounts();
+        seedIdeas();
+        checkIdeaMemberDAO();
         snap("sign-in");
         fire("Sign in");
         snap("validation");
@@ -81,13 +148,31 @@ public class PrototypeCheck {
         snap("loading");
         later(PrototypeCheck::browse);
     }
+    static void checkIdeaMemberDAO() {
+        try {
+            var ideas=new IdeaDAO().findAll();
+            int ideaId=ideas.get(0).getIdeaId();
+            int userId=new UserDAO().findByEmail(app.db.helper.email).orElseThrow().getUserId();
+            var members=new IdeaMemberDAO();
+            check(members.saveMember(new TeamMember(ideaId,userId,"CONTRIBUTOR")));
+            check(members.findByIdeaId(ideaId).stream()
+                    .anyMatch(member->member.getUserId()==userId && member.hasRole()));
+            check(members.findByUserId(userId).stream()
+                    .anyMatch(member->member.getIdeaId()==ideaId));
+            check(members.removeMember(ideaId,userId));
+            check(members.findByIdeaId(ideaId).stream()
+                    .noneMatch(member->member.getUserId()==userId));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify team membership persistence",e);
+        }
+    }
     static void browse() {
         snap("browse");
         var search=find(TextField.class).get(0);
         search.setText("no matches here");
         snap("empty");
         search.setText("tutoring");
-        find(ComboBox.class).get(0).getSelectionModel().select(2);
+        find(ComboBox.class).get(0).getSelectionModel().select("Education");
         find(ComboBox.class).get(1).getSelectionModel().select(1);
         fire("Join team");
         snap("join");
@@ -115,6 +200,12 @@ public class PrototypeCheck {
         fire("Submit Idea");
         submitted=app.db.ideas.get(0);
         check(submitted.author==app.user && submitted.team.contains(app.user) && submitted.status==SUBMITTED);
+        try {
+            check(new IdeaDAO().findBySubmitterId(app.currentUserId).stream()
+                    .anyMatch(idea->idea.getTitle().equals("Accessible Campus Map")));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify persisted idea",e);
+        }
         snap("submitted");
         fire("Back to My Ideas");
         later(()->{
@@ -182,8 +273,25 @@ public class PrototypeCheck {
         var fields=find(TextField.class);
         fields.get(0).setText("Test Student");
         fields.get(1).setText("test@sit.edu");
-        fields.get(2).setText("sample");
+        fields.get(2).setText("sample-password");
+        fields.get(3).setText("sample-password");
         fire("Create account");
+        check(app.user.role==model.Role.STUDENT);
+        final model.User stored;
+        try {
+            stored=new UserDAO().findByEmail("test@sit.edu").orElseThrow();
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to read the registered test user",e);
+        }
+        check(!stored.getPasswordHash().equals("sample-password"));
+        fire("Sign out");
+        find(TextField.class).get(0).setText("test@sit.edu");
+        find(PasswordField.class).get(0).setText("wrong-password");
+        fire("Sign in");
+        check(app.user==null);
+        find(TextField.class).get(0).setText("test@sit.edu");
+        find(PasswordField.class).get(0).setText("sample-password");
+        fire("Sign in");
         check(app.user.role==model.Role.STUDENT);
         guide();
         System.out.println("Prototype checks passed");
