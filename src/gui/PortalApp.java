@@ -1,5 +1,9 @@
 package gui;
 
+import dao.CategoryDAO;
+import dao.IdeaDAO;
+import dao.UserDAO;
+import database.DatabaseConnection;
 import javafx.application.Application;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
@@ -8,8 +12,13 @@ import javafx.scene.*;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
+import model.Category;
 import model.Role;
+import model.User;
+import security.PasswordHasher;
 import static model.Role.*;
+import java.security.GeneralSecurityException;
+import java.sql.SQLException;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -26,7 +35,11 @@ public class PortalApp extends Application {
         USERS="Users", CATS="Categories";
     static final double MAX=Double.MAX_VALUE;
     final Workspace db=new Workspace();
+    final CategoryDAO categoryDAO=new CategoryDAO();
+    final IdeaDAO ideaDAO=new IdeaDAO();
+    final UserDAO userDAO=new UserDAO();
     Person user;
+    int currentUserId;
     String page=DASH, keyword="", category="All categories", status="All statuses";
     StackPane root=new StackPane();
     VBox content;
@@ -39,6 +52,14 @@ public class PortalApp extends Application {
         stage.setMinWidth(1190);
         stage.setMinHeight(740);
         stage.setScene(scene);
+        try {
+            DatabaseConnection.initialize();
+        } catch (Exception e) {
+            root.getChildren().setAll(label(
+                "Could not initialize the account database: "+e.getMessage(),16,RED,true));
+            stage.show();
+            return;
+        }
         auth(false);
         stage.show();
     }
@@ -233,6 +254,89 @@ public class PortalApp extends Application {
             default -> true;
         }).toList();
     }
+    private List<Idea> loadPersistedIdeas(String view) throws SQLException {
+        if(view.equals(MY) && currentUserId<=0) {
+            throw new SQLException("The signed-in user ID is unavailable.");
+        }
+
+        List<model.Idea> records=view.equals(MY)
+                ? ideaDAO.findBySubmitterId(currentUserId)
+                : ideaDAO.findAll();
+        Map<Integer,Person> peopleById=new HashMap<>();
+        Map<Integer,String> categoriesById=new HashMap<>();
+        Set<Idea> usedPreviews=Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Idea> ideas=new ArrayList<>();
+
+        for(model.Idea record:records) {
+            Person author=personForId(record.getSubmittedByUserId(),peopleById);
+            String categoryName=categoriesById.get(record.getCategoryId());
+            if(categoryName==null) {
+                var storedCategory=categoryDAO.findById(record.getCategoryId());
+                if(storedCategory.isEmpty()) {
+                    throw new SQLException("Category not found for idea " + record.getIdeaId());
+                }
+                categoryName=storedCategory.get().getCategoryName();
+                categoriesById.put(record.getCategoryId(),categoryName);
+            }
+
+            Idea preview=db.ideas.stream()
+                    .filter(candidate->!usedPreviews.contains(candidate)
+                            && candidate.author==author
+                            && candidate.title.equals(record.getTitle())
+                            && candidate.description.equals(record.getDescription()))
+                    .findFirst()
+                    .orElse(null);
+            if(preview==null) {
+                if(record.getCreatedAt()==null) {
+                    throw new SQLException("Creation time missing for idea " + record.getIdeaId());
+                }
+                preview=new Idea(author,record.getTitle(),record.getDescription(),
+                        categoryName,record.getCreatedAt());
+                db.ideas.add(preview);
+            } else {
+                preview.title=record.getTitle();
+                preview.description=record.getDescription();
+                preview.category=categoryName;
+            }
+
+            try {
+                preview.status=Status.valueOf(record.getStatus());
+            } catch(IllegalArgumentException e) {
+                throw new SQLException("Invalid status for idea " + record.getIdeaId(),e);
+            }
+            preview.helper=record.getHelperId()==null
+                    ? null
+                    : personForId(record.getHelperId(),peopleById);
+            usedPreviews.add(preview);
+            ideas.add(preview);
+        }
+        return ideas;
+    }
+
+    private Person personForId(int userId,Map<Integer,Person> peopleById) throws SQLException {
+        Person person=peopleById.get(userId);
+        if(person!=null) return person;
+
+        var storedUser=userDAO.findById(userId);
+        if(storedUser.isEmpty()) {
+            throw new SQLException("User not found for idea: " + userId);
+        }
+        User account=storedUser.get();
+        person=db.people.stream()
+                .filter(candidate->candidate.email.equalsIgnoreCase(account.getEmail())
+                        && candidate.name.equals(account.getFullName()))
+                .findFirst()
+                .orElse(null);
+        if(person==null) {
+            person=new Person(account.getFullName(),account.getEmail(),"",account.getRole());
+            db.people.add(person);
+        } else {
+            person.role=account.getRole();
+        }
+        peopleById.put(userId,person);
+        return person;
+    }
+
     Button submitButton() { return button(SUBMIT,"primary","plus",()->go(SUBMIT)); }
     StackPane hero() {
         var intro=col(11,width(label("Welcome back, "+user.name.split(" ")[0]+"!",30,INK,true),440),
@@ -358,43 +462,88 @@ public class PortalApp extends Application {
     }
     void auth(boolean register) {
         user=null;
+        currentUserId=0;
         var email=input("name@sit.edu");
         var pass=new PasswordField();
-        pass.setPromptText(register?"At least 6 characters":"Enter your password");
+        pass.setPromptText(register?"At least 8 characters":"Enter your password");
+        var confirmation=new PasswordField();
+        confirmation.setPromptText("Confirm your password");
         var name=input("First and last name");
         var err=error();
         var form=width(panel(label(register?"Create an account":"Sign in",28,INK,true),
             body(register?"Registration creates a student account. Staff roles are assigned by an admin.":"Use your portal email and password to continue.")),460);
         form.setMaxHeight(Region.USE_PREF_SIZE);
         form.setPadding(new Insets(34));
-        if(register) form.getChildren().add(field("Full name",name));
+        if(register) form.getChildren().addAll(
+            field("Full name",name),field("Email",email),field("Password",pass),
+            field("Confirm password",confirmation));
         var action=primary(register?"Create account":"Sign in",()->{
             var address=email.getText().strip().toLowerCase(Locale.ROOT);
-            var password=pass.getText();
-            var found=db.people.stream().filter(p->p.email.equalsIgnoreCase(address)).findFirst();
-            if(register && (name.getText().isBlank()||name.getText().length()>100)) err.setText("Enter your full name in 100 characters or fewer.");
-            else if(!address.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+") || address.length()>255) err.setText("Enter a valid email address.");
-            else if(password.isBlank() || register && password.length()<6) err.setText(register?"Use at least 6 characters.":"Enter your password.");
-            else if(register && found.isPresent()) err.setText("This email is registered. Sign in instead.");
-            else if(!register && (found.isEmpty()||!found.get().password.equals(password))) err.setText("Email or password is incorrect. Try again.");
-            else {
-                user=register?new Person(name.getText().strip(),address,password,STUDENT):found.get();
-                if(register) db.people.add(user);
-                go(DASH);
-                if(register) toast("Student account created");
+            char[] password=pass.getText().toCharArray();
+            char[] repeated=confirmation.getText().toCharArray();
+            try {
+                if(register && (name.getText().isBlank()||name.getText().length()>100)) {
+                    err.setText("Enter your full name in 100 characters or fewer.");
+                } else if(!address.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+") || address.length()>255) {
+                    err.setText("Enter a valid email address.");
+                } else if(password.length==0 || register && password.length<8) {
+                    err.setText(register?"Use at least 8 characters.":"Enter your password.");
+                } else if(register && !Arrays.equals(password,repeated)) {
+                    err.setText("Passwords do not match.");
+                } else if(register && userDAO.findByEmail(address).isPresent()) {
+                    err.setText("This email is registered. Sign in instead.");
+                } else {
+                    User account;
+                    if(register) {
+                        User createdAccount=new User(
+                                name.getText().strip(),address,PasswordHasher.hash(password),STUDENT);
+                        if(!userDAO.saveUser(createdAccount)) {
+                            err.setText("The account could not be created.");
+                            return;
+                        }
+                        var savedAccount=userDAO.findByEmail(address);
+                        if(savedAccount.isEmpty()) {
+                            err.setText("The account was created but could not be loaded.");
+                            return;
+                        }
+                        account=savedAccount.get();
+                    } else {
+                        var found=userDAO.findByEmail(address);
+                        if(found.isEmpty() || !PasswordHasher.verify(password,found.get().getPasswordHash())) {
+                            err.setText("Email or password is incorrect. Try again.");
+                            return;
+                        }
+                        account=found.get();
+                    }
+
+                    currentUserId=account.getUserId();
+                    user=db.people.stream()
+                        .filter(person->person.email.equalsIgnoreCase(account.getEmail())
+                            && person.name.equals(account.getFullName())
+                            && person.role==account.getRole())
+                        .findFirst()
+                        .orElseGet(()->new Person(account.getFullName(),account.getEmail(),"",account.getRole()));
+                    if(!db.people.contains(user)) db.people.add(user);
+                    go(DASH);
+                    if(register) toast("Student account created");
+                }
+            } catch(SQLException | GeneralSecurityException | IllegalArgumentException e) {
+                err.setText("Could not complete sign-in: "+e.getMessage());
+            } finally {
+                Arrays.fill(password,'\0');
+                Arrays.fill(repeated,'\0');
+                pass.clear();
+                confirmation.clear();
             }
         });
         action.setMaxWidth(MAX);
         action.setDefaultButton(true);
         var toggle=row(3,small(register?"Already registered?":"New to the portal?"),link(register?"Sign in":"Create an account",()->auth(!register)));
         toggle.setAlignment(Pos.CENTER);
-        form.getChildren().addAll(field("Email",email),field("Password",pass),err,action,toggle);
+        if(!register) form.getChildren().addAll(field("Email",email),field("Password",pass));
+        form.getChildren().addAll(err,action,toggle);
         if(!register) {
-            form.getChildren().addAll(line(),label("Prototype accounts  ·  Password: portal",13,MUTED,true));
-            var accounts=col(5);
-            for(var p:List.of(db.student,db.admin,db.helper))
-                accounts.getChildren().add(row(10,width(small(role(p.role)),80),small(p.email)));
-            form.getChildren().add(accounts);
+            form.getChildren().addAll(line(),label("Staff roles are assigned by an admin.",13,MUTED,true));
         }
         var brand=col(14,label("SIT",40,GREEN,true),label("Student Innovation\nIdea Portal",42,INK,true),new Art().campus());
         brand.setAlignment(Pos.CENTER_LEFT);
@@ -409,7 +558,17 @@ public class PortalApp extends Application {
         desc.setWrapText(true);
         desc.setPromptText("What problem are you solving, and how will your idea work?");
         desc.setPrefRowCount(8);
-        var cat=combo(db.categories,null);
+        List<Category> availableCategories;
+        try {
+            availableCategories=categoryDAO.getAllCategories();
+        } catch(SQLException e) {
+            var failure=error();
+            failure.setText("Could not load categories: "+e.getMessage());
+            content.getChildren().add(panel(title("Idea information"),failure));
+            return;
+        }
+        var categoryNames=availableCategories.stream().map(Category::getCategoryName).toList();
+        var cat=combo(categoryNames,null);
         cat.getItems().add("Other");
         cat.setPromptText("Select a category");
         var other=input("New category name");
@@ -423,12 +582,42 @@ public class PortalApp extends Application {
             else if(desc.getText().isBlank()) err.setText("Describe your idea before submitting.");
             else if(c==null || !validCategory(c)) err.setText("Choose a category or enter a specific name of up to 50 characters.");
             else {
-                var categoryName=db.categories.stream().filter(c::equalsIgnoreCase).findFirst().orElse(c);
-                var i=db.submit(user,name.getText().strip(),desc.getText().strip(),categoryName);
-                page=MY;
-                keyword=""; category="All categories"; status="All statuses";
-                detail(i);
-                toast("Idea submitted • You’re on the team");
+                if(currentUserId<=0) {
+                    err.setText("Your account could not be identified. Sign in again.");
+                    return;
+                }
+                try {
+                    var selectedCategory=categoryDAO.findByName(c);
+                    if(selectedCategory.isEmpty()) {
+                        if(!extra.isVisible() || !categoryDAO.saveCategory(new Category(c))) {
+                            err.setText("The selected category could not be saved.");
+                            return;
+                        }
+                        selectedCategory=categoryDAO.findByName(c);
+                    }
+                    if(selectedCategory.isEmpty()) {
+                        err.setText("The selected category could not be loaded.");
+                        return;
+                    }
+
+                    String titleText=name.getText().strip();
+                    String descriptionText=desc.getText().strip();
+                    model.Idea idea=new model.Idea(titleText,descriptionText,
+                            selectedCategory.get().getCategoryId(),currentUserId);
+                    if(!ideaDAO.saveIdea(idea)) {
+                        err.setText("The idea could not be saved.");
+                        return;
+                    }
+
+                    var preview=db.submit(user,titleText,descriptionText,
+                            selectedCategory.get().getCategoryName());
+                    page=MY;
+                    keyword=""; category="All categories"; status="All statuses";
+                    detail(preview);
+                    toast("Idea submitted • You’re on the team");
+                } catch(SQLException e) {
+                    err.setText("Could not submit idea: "+e.getMessage());
+                }
             }
         });
         var form=panel(title("Idea information"),line(),field("Title",name),field("Description",desc),field("Category",cat),extra,err,
@@ -471,9 +660,24 @@ public class PortalApp extends Application {
     }
     String members(Idea i) { return i.team.stream().map(p->p.name).collect(Collectors.joining(", ")); }
     void listing() {
+        boolean persistedView=page.equals(MY) || page.equals(BROWSE);
+        List<Idea> sourceIdeas;
+        List<String> categoryOptions;
+        try {
+            sourceIdeas=persistedView ? loadPersistedIdeas(page) : select(page);
+            categoryOptions=persistedView
+                    ? categoryDAO.getAllCategories().stream().map(Category::getCategoryName).toList()
+                    : db.categories;
+        } catch(SQLException e) {
+            var failure=error();
+            failure.setText("Could not load ideas: "+e.getMessage());
+            content.getChildren().add(panel(failure));
+            return;
+        }
+
         var search=input("Search by title, description or submitter");
         search.setText(keyword);
-        var cats=combo(db.categories,category);
+        var cats=combo(categoryOptions,category);
         cats.getItems().add(0,"All categories");
         cats.setValue(category);
         var states=combo(Arrays.stream(Status.values()).filter(s->!page.equals(QUEUE)||s==SUBMITTED||s==UNDER_REVIEW).map(Status::toString).toList(),status);
@@ -487,11 +691,11 @@ public class PortalApp extends Application {
             keyword=search.getText();
             category=cats.getValue();
             status=states.getValue();
-            var items=select(page).stream().filter(i->(category.equals("All categories")||category.equals(i.category))
+            var items=sourceIdeas.stream().filter(i->(category.equals("All categories")||category.equals(i.category))
                 && (status.equals("All statuses")||status.equals(i.status.label))
                 && (i.title+" "+i.description+" "+i.author.name).toLowerCase(Locale.ROOT).contains(keyword.strip().toLowerCase(Locale.ROOT))).toList();
             results.getChildren().setAll(small(items.size()+(items.size()==1?" idea":" ideas")));
-            if(items.isEmpty()) results.getChildren().add(panel(empty(select(page).isEmpty()?"No ideas here yet.":"No matching ideas. Try another keyword or reset the filters.")));
+            if(items.isEmpty()) results.getChildren().add(panel(empty(sourceIdeas.isEmpty()?"No ideas here yet.":"No matching ideas. Try another keyword or reset the filters.")));
             for(Idea i:items){
                 var actions=row(12,grow(small(i.category+"   •   "+i.author+"   •   "+i.team.size()+" "+(i.team.size()==1?"member":"members"))),
                     link(user.role==ADMIN && i.open()?"Review idea":"View idea",()->detail(i)));
