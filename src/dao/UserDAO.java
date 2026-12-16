@@ -60,4 +60,34 @@ public class UserDAO {
             }
         }
     }
+
+    public Optional<User> findById(int userId) throws SQLException {
+        if (userId <= 0) {
+            throw new IllegalArgumentException("User ID must be positive.");
+        }
+
+        String sql = """
+                SELECT user_id, full_name, email, password_hash, role, created_at
+                FROM users
+                WHERE user_id = ?
+                """;
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, userId);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    return Optional.empty();
+                }
+
+                return Optional.of(new User(
+                        rows.getInt("user_id"),
+                        rows.getString("full_name"),
+                        rows.getString("email"),
+                        rows.getString("password_hash"),
+                        Role.valueOf(rows.getString("role")),
+                        LocalDateTime.parse(rows.getString("created_at").replace(' ', 'T'))
+                ));
+            }
+        }
+    }
 }

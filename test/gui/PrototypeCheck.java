@@ -1,5 +1,6 @@
 package gui;
 
+import dao.CategoryDAO;
 import dao.IdeaDAO;
 import dao.UserDAO;
 import javafx.application.Platform;
@@ -55,7 +56,7 @@ public class PrototypeCheck {
             """;
         try(Connection connection=DatabaseConnection.connect();
             PreparedStatement statement=connection.prepareStatement(sql)) {
-            for(Workspace.Person person:List.of(app.db.student,app.db.admin,app.db.helper)) {
+            for(Workspace.Person person:app.db.people) {
                 statement.setString(1,person.name);
                 statement.setString(2,person.email);
                 statement.setString(3,PasswordHasher.hash(TEST_PASSWORD.toCharArray()));
@@ -64,6 +65,29 @@ public class PrototypeCheck {
             }
         } catch(Exception e) {
             throw new RuntimeException("Unable to seed prototype accounts",e);
+        }
+    }
+    static void seedIdeas() {
+        CategoryDAO categories=new CategoryDAO();
+        IdeaDAO ideas=new IdeaDAO();
+        UserDAO users=new UserDAO();
+        try {
+            int adminId=users.findByEmail(app.db.admin.email).orElseThrow().getUserId();
+            for(Workspace.Idea preview:app.db.ideas) {
+                int authorId=users.findByEmail(preview.author.email).orElseThrow().getUserId();
+                int categoryId=categories.findByName(preview.category).orElseThrow().getCategoryId();
+                Integer helperId=preview.helper==null
+                        ? null
+                        : users.findByEmail(preview.helper.email).orElseThrow().getUserId();
+                Integer reviewerId=preview.status==SUBMITTED ? null : adminId;
+                var createdAt=preview.history.get(0).time();
+                var updatedAt=preview.history.get(preview.history.size()-1).time();
+                var idea=new model.Idea(0,preview.title,preview.description,categoryId,authorId,
+                        helperId,reviewerId,preview.status.name(),createdAt,updatedAt);
+                if(!ideas.saveIdea(idea)) throw new IllegalStateException("Unable to seed idea: "+preview.title);
+            }
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to seed prototype ideas",e);
         }
     }
     static void snap(String name) {
@@ -108,6 +132,7 @@ public class PrototypeCheck {
         app=new PortalApp();
         app.start(new Stage());
         seedAccounts();
+        seedIdeas();
         snap("sign-in");
         fire("Sign in");
         snap("validation");
@@ -126,7 +151,7 @@ public class PrototypeCheck {
         search.setText("no matches here");
         snap("empty");
         search.setText("tutoring");
-        find(ComboBox.class).get(0).getSelectionModel().select(2);
+        find(ComboBox.class).get(0).getSelectionModel().select("Education");
         find(ComboBox.class).get(1).getSelectionModel().select(1);
         fire("Join team");
         snap("join");

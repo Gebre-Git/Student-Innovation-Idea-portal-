@@ -254,6 +254,89 @@ public class PortalApp extends Application {
             default -> true;
         }).toList();
     }
+    private List<Idea> loadPersistedIdeas(String view) throws SQLException {
+        if(view.equals(MY) && currentUserId<=0) {
+            throw new SQLException("The signed-in user ID is unavailable.");
+        }
+
+        List<model.Idea> records=view.equals(MY)
+                ? ideaDAO.findBySubmitterId(currentUserId)
+                : ideaDAO.findAll();
+        Map<Integer,Person> peopleById=new HashMap<>();
+        Map<Integer,String> categoriesById=new HashMap<>();
+        Set<Idea> usedPreviews=Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Idea> ideas=new ArrayList<>();
+
+        for(model.Idea record:records) {
+            Person author=personForId(record.getSubmittedByUserId(),peopleById);
+            String categoryName=categoriesById.get(record.getCategoryId());
+            if(categoryName==null) {
+                var storedCategory=categoryDAO.findById(record.getCategoryId());
+                if(storedCategory.isEmpty()) {
+                    throw new SQLException("Category not found for idea " + record.getIdeaId());
+                }
+                categoryName=storedCategory.get().getCategoryName();
+                categoriesById.put(record.getCategoryId(),categoryName);
+            }
+
+            Idea preview=db.ideas.stream()
+                    .filter(candidate->!usedPreviews.contains(candidate)
+                            && candidate.author==author
+                            && candidate.title.equals(record.getTitle())
+                            && candidate.description.equals(record.getDescription()))
+                    .findFirst()
+                    .orElse(null);
+            if(preview==null) {
+                if(record.getCreatedAt()==null) {
+                    throw new SQLException("Creation time missing for idea " + record.getIdeaId());
+                }
+                preview=new Idea(author,record.getTitle(),record.getDescription(),
+                        categoryName,record.getCreatedAt());
+                db.ideas.add(preview);
+            } else {
+                preview.title=record.getTitle();
+                preview.description=record.getDescription();
+                preview.category=categoryName;
+            }
+
+            try {
+                preview.status=Status.valueOf(record.getStatus());
+            } catch(IllegalArgumentException e) {
+                throw new SQLException("Invalid status for idea " + record.getIdeaId(),e);
+            }
+            preview.helper=record.getHelperId()==null
+                    ? null
+                    : personForId(record.getHelperId(),peopleById);
+            usedPreviews.add(preview);
+            ideas.add(preview);
+        }
+        return ideas;
+    }
+
+    private Person personForId(int userId,Map<Integer,Person> peopleById) throws SQLException {
+        Person person=peopleById.get(userId);
+        if(person!=null) return person;
+
+        var storedUser=userDAO.findById(userId);
+        if(storedUser.isEmpty()) {
+            throw new SQLException("User not found for idea: " + userId);
+        }
+        User account=storedUser.get();
+        person=db.people.stream()
+                .filter(candidate->candidate.email.equalsIgnoreCase(account.getEmail())
+                        && candidate.name.equals(account.getFullName()))
+                .findFirst()
+                .orElse(null);
+        if(person==null) {
+            person=new Person(account.getFullName(),account.getEmail(),"",account.getRole());
+            db.people.add(person);
+        } else {
+            person.role=account.getRole();
+        }
+        peopleById.put(userId,person);
+        return person;
+    }
+
     Button submitButton() { return button(SUBMIT,"primary","plus",()->go(SUBMIT)); }
     StackPane hero() {
         var intro=col(11,width(label("Welcome back, "+user.name.split(" ")[0]+"!",30,INK,true),440),
@@ -577,9 +660,24 @@ public class PortalApp extends Application {
     }
     String members(Idea i) { return i.team.stream().map(p->p.name).collect(Collectors.joining(", ")); }
     void listing() {
+        boolean persistedView=page.equals(MY) || page.equals(BROWSE);
+        List<Idea> sourceIdeas;
+        List<String> categoryOptions;
+        try {
+            sourceIdeas=persistedView ? loadPersistedIdeas(page) : select(page);
+            categoryOptions=persistedView
+                    ? categoryDAO.getAllCategories().stream().map(Category::getCategoryName).toList()
+                    : db.categories;
+        } catch(SQLException e) {
+            var failure=error();
+            failure.setText("Could not load ideas: "+e.getMessage());
+            content.getChildren().add(panel(failure));
+            return;
+        }
+
         var search=input("Search by title, description or submitter");
         search.setText(keyword);
-        var cats=combo(db.categories,category);
+        var cats=combo(categoryOptions,category);
         cats.getItems().add(0,"All categories");
         cats.setValue(category);
         var states=combo(Arrays.stream(Status.values()).filter(s->!page.equals(QUEUE)||s==SUBMITTED||s==UNDER_REVIEW).map(Status::toString).toList(),status);
@@ -593,11 +691,11 @@ public class PortalApp extends Application {
             keyword=search.getText();
             category=cats.getValue();
             status=states.getValue();
-            var items=select(page).stream().filter(i->(category.equals("All categories")||category.equals(i.category))
+            var items=sourceIdeas.stream().filter(i->(category.equals("All categories")||category.equals(i.category))
                 && (status.equals("All statuses")||status.equals(i.status.label))
                 && (i.title+" "+i.description+" "+i.author.name).toLowerCase(Locale.ROOT).contains(keyword.strip().toLowerCase(Locale.ROOT))).toList();
             results.getChildren().setAll(small(items.size()+(items.size()==1?" idea":" ideas")));
-            if(items.isEmpty()) results.getChildren().add(panel(empty(select(page).isEmpty()?"No ideas here yet.":"No matching ideas. Try another keyword or reset the filters.")));
+            if(items.isEmpty()) results.getChildren().add(panel(empty(sourceIdeas.isEmpty()?"No ideas here yet.":"No matching ideas. Try another keyword or reset the filters.")));
             for(Idea i:items){
                 var actions=row(12,grow(small(i.category+"   •   "+i.author+"   •   "+i.team.size()+" "+(i.team.size()==1?"member":"members"))),
                     link(user.role==ADMIN && i.open()?"Review idea":"View idea",()->detail(i)));
