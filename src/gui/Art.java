@@ -77,54 +77,63 @@ class Art {
         line(dark,"M0 0V-61 M0 -30L-14 -47 M0 -41L11 -54",1.5);
         g.restore();
     }
-    void wing(int x,int y,int count) {
-        int w=count*19+9;
-        box("#e2f2df",x,y,w,100);
-        box(light,x,y+4,w,7);
-        box(teal,x-3,y-3,w+6,5);
-        for(int i=0;i<count;i++) for(int j=0;j<3;j++){
-            int a=x+9+i*19,b=y+14+j*23;
-            box(teal,a,b,10,16);
-            box(dark,a,b,10,3);
-            box(light,a+4,b,1,16);
-        }
+    private void campusSign(double x,double y,double scale,double slope,String color) {
+        g.save();
+        g.translate(x,y);
+        g.transform(scale,slope*scale,0,scale,0,0);
+        g.setLineCap(StrokeLineCap.ROUND);
+        line(color,"M0 9H14 M7 9V1 M2 3L7 9L12 3",2);
+        shape(color,"M4 11H10L7 15Z");
+        g.setFill(Color.web(color));
+        g.setFont(javafx.scene.text.Font.font("SansSerif",javafx.scene.text.FontWeight.BOLD,13));
+        g.fillText("SIT",19,12);
+        g.restore();
     }
+
+    private void school() {
+        // Recessed glass lobby and the columns supporting the upper storey.
+        shape("#164b45","M148 161L376 152L473 169V197H148Z");
+        shape("#387b6a","M154 174L376 166L470 180V197H154Z");
+        line(dark,"M153 182L376 177L470 186",2);
+        for(int x=153;x<=375;x+=22) {
+            box("#154d43",x+11,163,1.5,34);
+            box(light,x,161,5,36);
+            box(cream,x,161,1.5,36);
+        }
+        for(int x=390;x<=470;x+=16) box("#87bfaa",x,164,3,33);
+        box(cream,148,197,325,3);
+
+        // The front rises to the corner where the roof curves down over the side.
+        shape("#81bda0","M139 99L376 66V160L139 168Z");
+        shape("#559882","M376 66Q377 107 479 124V174L376 160Z");
+        shape("#104c43","M171 100L327 78V162L171 167Z");
+        for(int x=172;x<326;x+=5) {
+            double top=100-(x-171)*.14;
+            box("#23695c",x,top,3,167-(x-171)*.034-top);
+        }
+        g.save();
+        g.beginPath();
+        g.appendSVGPath("M376 70Q377 111 461 125V172L376 160Z");
+        g.clip();
+        box("#0d433e",376,70,86,105);
+        shape("#397963","M382 164Q401 125 411 147T462 169V175H382Z");
+        for(int x=377;x<461;x+=3) box("#216254",x,72,1.6,100);
+        g.restore();
+        shape("#a4d7b8","M139 99L376 66Q377 107 479 124V127Q377 111 376 72L139 104Z");
+        shape("#e3f5da","M139 168L376 159Q387 164 479 173V176Q387 168 376 163L139 171Z");
+        campusSign(332,84,.93,-.12,cream);
+        campusSign(395,89,.54,.55,dark);
+    }
+
     Canvas campus() {
         ellipse("#f6cf79",355,23,111,111);
         shape("#ffffffb8","M141 78Q147 66 160 69Q174 44 193 66Q212 63 217 78Z M423 59Q435 45 449 49Q466 24 488 49Q500 48 506 59Z");
         shape("#bfe4d6","M0 200Q67 128 162 133T356 110Q474 70 560 94V200Z");
         for(int x=100;x<590;x+=23) ellipse("#99cdbd",x,116+14*Math.cos(x),54,74);
-        for(int x:new int[]{155,186,462,511}) tree(x,174,1.28,teal);
-        wing(176,115,6);
-        wing(347,105,7);
-        box(cream,290,66,54,76);
-        box(light,329,66,15,76);
-        box(dark,286,62,62,5);
-        shape(teal,"M286 62L317 27L348 62Z");
-        shape(dark,"M317 27L348 62H330Z");
-        box(dark,316,12,1.6,19);
-        shape("#e4a64d","M317 12L337 17L317 22Z");
-        ellipse(dark,296,72,26,26);
-        ellipse(cream,298,74,22,22);
-        line(dark,"M309 77V85L316 88",1.6);
-        box("#f5f9e8",244,128,145,70);
-        box(teal,249,132,135,56);
-        shape(dark,"M232 129L316 94L400 129Z");
-        shape(cream,"M240 129L316 99L392 129Z");
-        shape(light,"M258 125L316 104L374 125Z");
-        ellipse(teal,310,110,12,12);
-        for(int x=254;x<390;x+=23){
-            box(cream,x,134,11,55);
-            box(light,x+8,134,3,55);
-            box(cream,x-2,134,15,5);
-            box(cream,x-2,183,15,6);
-        }
-        box(cream,238,129,157,5);
-        box(dark,239,189,155,3);
-        box(teal,233,194,167,3);
-        tree(194,195,1.04,"#79b59a");
-        tree(136,202,.78,"#62aa91");
-        tree(454,200,.93,"#85bda0");
+        for(int x:new int[]{155,511}) tree(x,174,1.28,teal);
+        tree(119,184,1.04,"#79b59a");
+        school();
+        tree(485,207,.85,"#85bda0");
         tree(509,202,1.65,"#3f907d");
         tree(551,205,1.21,"#72b29a");
         for(int x=68;x<240;x+=16) ellipse(x%3==0?dark:teal,x,181+9*Math.sin(x),42,39);
