@@ -13,6 +13,13 @@ public class Category {
         this.categoryName = categoryName;
     }
 
+    public boolean isValid() {
+        return categoryId >= 0
+                && categoryName != null
+                && !categoryName.trim().isEmpty()
+                && categoryName.length() <= 50;
+    }
+
     public int getCategoryId() { return categoryId; }
     public String getCategoryName() { return categoryName; }
 }
