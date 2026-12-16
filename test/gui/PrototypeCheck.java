@@ -2,6 +2,7 @@ package gui;
 
 import dao.CategoryDAO;
 import dao.IdeaDAO;
+import dao.IdeaMemberDAO;
 import dao.UserDAO;
 import javafx.application.Platform;
 import javafx.stage.Stage;
@@ -17,6 +18,7 @@ import java.sql.PreparedStatement;
 import java.util.*;
 import javax.imageio.ImageIO;
 import database.DatabaseConnection;
+import model.TeamMember;
 import security.PasswordHasher;
 import static gui.PortalApp.*;
 import static gui.Workspace.Status.*;
@@ -133,6 +135,7 @@ public class PrototypeCheck {
         app.start(new Stage());
         seedAccounts();
         seedIdeas();
+        checkIdeaMemberDAO();
         snap("sign-in");
         fire("Sign in");
         snap("validation");
@@ -144,6 +147,24 @@ public class PrototypeCheck {
         fire(BROWSE);
         snap("loading");
         later(PrototypeCheck::browse);
+    }
+    static void checkIdeaMemberDAO() {
+        try {
+            var ideas=new IdeaDAO().findAll();
+            int ideaId=ideas.get(0).getIdeaId();
+            int userId=new UserDAO().findByEmail(app.db.helper.email).orElseThrow().getUserId();
+            var members=new IdeaMemberDAO();
+            check(members.saveMember(new TeamMember(ideaId,userId,"CONTRIBUTOR")));
+            check(members.findByIdeaId(ideaId).stream()
+                    .anyMatch(member->member.getUserId()==userId && member.hasRole()));
+            check(members.findByUserId(userId).stream()
+                    .anyMatch(member->member.getIdeaId()==ideaId));
+            check(members.removeMember(ideaId,userId));
+            check(members.findByIdeaId(ideaId).stream()
+                    .noneMatch(member->member.getUserId()==userId));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify team membership persistence",e);
+        }
     }
     static void browse() {
         snap("browse");
