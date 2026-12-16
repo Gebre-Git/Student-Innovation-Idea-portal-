@@ -10,8 +10,8 @@ import java.sql.Statement;
 
 public class DatabaseConnection {
 
-    private static final String DB_URL =
-            "jdbc:sqlite:database/innovation_portal.db";
+    private static final String DB_URL = System.getProperty(
+            "portal.database.url", "jdbc:sqlite:database/innovation_portal.db");
 
     public static Connection connect() throws SQLException {
 

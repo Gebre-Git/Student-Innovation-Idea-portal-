@@ -1,5 +1,7 @@
 package gui;
 
+import dao.UserDAO;
+import database.DatabaseConnection;
 import javafx.application.Application;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
@@ -9,7 +11,11 @@ import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
 import model.Role;
+import model.User;
+import security.PasswordHasher;
 import static model.Role.*;
+import java.security.GeneralSecurityException;
+import java.sql.SQLException;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -26,6 +32,7 @@ public class PortalApp extends Application {
         USERS="Users", CATS="Categories";
     static final double MAX=Double.MAX_VALUE;
     final Workspace db=new Workspace();
+    final UserDAO userDAO=new UserDAO();
     Person user;
     String page=DASH, keyword="", category="All categories", status="All statuses";
     StackPane root=new StackPane();
@@ -39,6 +46,14 @@ public class PortalApp extends Application {
         stage.setMinWidth(1190);
         stage.setMinHeight(740);
         stage.setScene(scene);
+        try {
+            DatabaseConnection.initialize();
+        } catch (Exception e) {
+            root.getChildren().setAll(label(
+                "Could not initialize the account database: "+e.getMessage(),16,RED,true));
+            stage.show();
+            return;
+        }
         auth(false);
         stage.show();
     }
@@ -360,41 +375,77 @@ public class PortalApp extends Application {
         user=null;
         var email=input("name@sit.edu");
         var pass=new PasswordField();
-        pass.setPromptText(register?"At least 6 characters":"Enter your password");
+        pass.setPromptText(register?"At least 8 characters":"Enter your password");
+        var confirmation=new PasswordField();
+        confirmation.setPromptText("Confirm your password");
         var name=input("First and last name");
         var err=error();
         var form=width(panel(label(register?"Create an account":"Sign in",28,INK,true),
             body(register?"Registration creates a student account. Staff roles are assigned by an admin.":"Use your portal email and password to continue.")),460);
         form.setMaxHeight(Region.USE_PREF_SIZE);
         form.setPadding(new Insets(34));
-        if(register) form.getChildren().add(field("Full name",name));
+        if(register) form.getChildren().addAll(
+            field("Full name",name),field("Email",email),field("Password",pass),
+            field("Confirm password",confirmation));
         var action=primary(register?"Create account":"Sign in",()->{
             var address=email.getText().strip().toLowerCase(Locale.ROOT);
-            var password=pass.getText();
-            var found=db.people.stream().filter(p->p.email.equalsIgnoreCase(address)).findFirst();
-            if(register && (name.getText().isBlank()||name.getText().length()>100)) err.setText("Enter your full name in 100 characters or fewer.");
-            else if(!address.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+") || address.length()>255) err.setText("Enter a valid email address.");
-            else if(password.isBlank() || register && password.length()<6) err.setText(register?"Use at least 6 characters.":"Enter your password.");
-            else if(register && found.isPresent()) err.setText("This email is registered. Sign in instead.");
-            else if(!register && (found.isEmpty()||!found.get().password.equals(password))) err.setText("Email or password is incorrect. Try again.");
-            else {
-                user=register?new Person(name.getText().strip(),address,password,STUDENT):found.get();
-                if(register) db.people.add(user);
-                go(DASH);
-                if(register) toast("Student account created");
+            char[] password=pass.getText().toCharArray();
+            char[] repeated=confirmation.getText().toCharArray();
+            try {
+                if(register && (name.getText().isBlank()||name.getText().length()>100)) {
+                    err.setText("Enter your full name in 100 characters or fewer.");
+                } else if(!address.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+") || address.length()>255) {
+                    err.setText("Enter a valid email address.");
+                } else if(password.length==0 || register && password.length<8) {
+                    err.setText(register?"Use at least 8 characters.":"Enter your password.");
+                } else if(register && !Arrays.equals(password,repeated)) {
+                    err.setText("Passwords do not match.");
+                } else if(register && userDAO.findByEmail(address).isPresent()) {
+                    err.setText("This email is registered. Sign in instead.");
+                } else {
+                    User account;
+                    if(register) {
+                        account=new User(name.getText().strip(),address,PasswordHasher.hash(password),STUDENT);
+                        if(!userDAO.saveUser(account)) {
+                            err.setText("The account could not be created.");
+                            return;
+                        }
+                    } else {
+                        var found=userDAO.findByEmail(address);
+                        if(found.isEmpty() || !PasswordHasher.verify(password,found.get().getPasswordHash())) {
+                            err.setText("Email or password is incorrect. Try again.");
+                            return;
+                        }
+                        account=found.get();
+                    }
+
+                    user=db.people.stream()
+                        .filter(person->person.email.equalsIgnoreCase(account.getEmail())
+                            && person.name.equals(account.getFullName())
+                            && person.role==account.getRole())
+                        .findFirst()
+                        .orElseGet(()->new Person(account.getFullName(),account.getEmail(),"",account.getRole()));
+                    if(!db.people.contains(user)) db.people.add(user);
+                    go(DASH);
+                    if(register) toast("Student account created");
+                }
+            } catch(SQLException | GeneralSecurityException | IllegalArgumentException e) {
+                err.setText("Could not complete sign-in: "+e.getMessage());
+            } finally {
+                Arrays.fill(password,'\0');
+                Arrays.fill(repeated,'\0');
+                pass.clear();
+                confirmation.clear();
             }
         });
         action.setMaxWidth(MAX);
         action.setDefaultButton(true);
         var toggle=row(3,small(register?"Already registered?":"New to the portal?"),link(register?"Sign in":"Create an account",()->auth(!register)));
         toggle.setAlignment(Pos.CENTER);
-        form.getChildren().addAll(field("Email",email),field("Password",pass),err,action,toggle);
+        if(!register) form.getChildren().addAll(field("Email",email),field("Password",pass));
+        form.getChildren().addAll(err,action,toggle);
         if(!register) {
-            form.getChildren().addAll(line(),label("Prototype accounts  ·  Password: portal",13,MUTED,true));
-            var accounts=col(5);
-            for(var p:List.of(db.student,db.admin,db.helper))
-                accounts.getChildren().add(row(10,width(small(role(p.role)),80),small(p.email)));
-            form.getChildren().add(accounts);
+            form.getChildren().addAll(line(),label("Staff roles are assigned by an admin.",13,MUTED,true));
         }
         var brand=col(14,label("SIT",40,GREEN,true),label("Student Innovation\nIdea Portal",42,INK,true),new Art().campus());
         brand.setAlignment(Pos.CENTER_LEFT);
