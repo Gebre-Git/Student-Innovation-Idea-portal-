@@ -1,5 +1,7 @@
 package gui;
 
+import dao.CategoryDAO;
+import dao.IdeaDAO;
 import dao.UserDAO;
 import database.DatabaseConnection;
 import javafx.application.Application;
@@ -10,6 +12,7 @@ import javafx.scene.*;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
+import model.Category;
 import model.Role;
 import model.User;
 import security.PasswordHasher;
@@ -32,8 +35,11 @@ public class PortalApp extends Application {
         USERS="Users", CATS="Categories";
     static final double MAX=Double.MAX_VALUE;
     final Workspace db=new Workspace();
+    final CategoryDAO categoryDAO=new CategoryDAO();
+    final IdeaDAO ideaDAO=new IdeaDAO();
     final UserDAO userDAO=new UserDAO();
     Person user;
+    int currentUserId;
     String page=DASH, keyword="", category="All categories", status="All statuses";
     StackPane root=new StackPane();
     VBox content;
@@ -373,6 +379,7 @@ public class PortalApp extends Application {
     }
     void auth(boolean register) {
         user=null;
+        currentUserId=0;
         var email=input("name@sit.edu");
         var pass=new PasswordField();
         pass.setPromptText(register?"At least 8 characters":"Enter your password");
@@ -405,11 +412,18 @@ public class PortalApp extends Application {
                 } else {
                     User account;
                     if(register) {
-                        account=new User(name.getText().strip(),address,PasswordHasher.hash(password),STUDENT);
-                        if(!userDAO.saveUser(account)) {
+                        User createdAccount=new User(
+                                name.getText().strip(),address,PasswordHasher.hash(password),STUDENT);
+                        if(!userDAO.saveUser(createdAccount)) {
                             err.setText("The account could not be created.");
                             return;
                         }
+                        var savedAccount=userDAO.findByEmail(address);
+                        if(savedAccount.isEmpty()) {
+                            err.setText("The account was created but could not be loaded.");
+                            return;
+                        }
+                        account=savedAccount.get();
                     } else {
                         var found=userDAO.findByEmail(address);
                         if(found.isEmpty() || !PasswordHasher.verify(password,found.get().getPasswordHash())) {
@@ -419,6 +433,7 @@ public class PortalApp extends Application {
                         account=found.get();
                     }
 
+                    currentUserId=account.getUserId();
                     user=db.people.stream()
                         .filter(person->person.email.equalsIgnoreCase(account.getEmail())
                             && person.name.equals(account.getFullName())
@@ -460,7 +475,17 @@ public class PortalApp extends Application {
         desc.setWrapText(true);
         desc.setPromptText("What problem are you solving, and how will your idea work?");
         desc.setPrefRowCount(8);
-        var cat=combo(db.categories,null);
+        List<Category> availableCategories;
+        try {
+            availableCategories=categoryDAO.getAllCategories();
+        } catch(SQLException e) {
+            var failure=error();
+            failure.setText("Could not load categories: "+e.getMessage());
+            content.getChildren().add(panel(title("Idea information"),failure));
+            return;
+        }
+        var categoryNames=availableCategories.stream().map(Category::getCategoryName).toList();
+        var cat=combo(categoryNames,null);
         cat.getItems().add("Other");
         cat.setPromptText("Select a category");
         var other=input("New category name");
@@ -474,12 +499,42 @@ public class PortalApp extends Application {
             else if(desc.getText().isBlank()) err.setText("Describe your idea before submitting.");
             else if(c==null || !validCategory(c)) err.setText("Choose a category or enter a specific name of up to 50 characters.");
             else {
-                var categoryName=db.categories.stream().filter(c::equalsIgnoreCase).findFirst().orElse(c);
-                var i=db.submit(user,name.getText().strip(),desc.getText().strip(),categoryName);
-                page=MY;
-                keyword=""; category="All categories"; status="All statuses";
-                detail(i);
-                toast("Idea submitted • You’re on the team");
+                if(currentUserId<=0) {
+                    err.setText("Your account could not be identified. Sign in again.");
+                    return;
+                }
+                try {
+                    var selectedCategory=categoryDAO.findByName(c);
+                    if(selectedCategory.isEmpty()) {
+                        if(!extra.isVisible() || !categoryDAO.saveCategory(new Category(c))) {
+                            err.setText("The selected category could not be saved.");
+                            return;
+                        }
+                        selectedCategory=categoryDAO.findByName(c);
+                    }
+                    if(selectedCategory.isEmpty()) {
+                        err.setText("The selected category could not be loaded.");
+                        return;
+                    }
+
+                    String titleText=name.getText().strip();
+                    String descriptionText=desc.getText().strip();
+                    model.Idea idea=new model.Idea(titleText,descriptionText,
+                            selectedCategory.get().getCategoryId(),currentUserId);
+                    if(!ideaDAO.saveIdea(idea)) {
+                        err.setText("The idea could not be saved.");
+                        return;
+                    }
+
+                    var preview=db.submit(user,titleText,descriptionText,
+                            selectedCategory.get().getCategoryName());
+                    page=MY;
+                    keyword=""; category="All categories"; status="All statuses";
+                    detail(preview);
+                    toast("Idea submitted • You’re on the team");
+                } catch(SQLException e) {
+                    err.setText("Could not submit idea: "+e.getMessage());
+                }
             }
         });
         var form=panel(title("Idea information"),line(),field("Title",name),field("Description",desc),field("Category",cat),extra,err,

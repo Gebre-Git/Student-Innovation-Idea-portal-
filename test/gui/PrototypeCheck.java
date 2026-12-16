@@ -1,5 +1,6 @@
 package gui;
 
+import dao.IdeaDAO;
 import dao.UserDAO;
 import javafx.application.Platform;
 import javafx.stage.Stage;
@@ -153,6 +154,12 @@ public class PrototypeCheck {
         fire("Submit Idea");
         submitted=app.db.ideas.get(0);
         check(submitted.author==app.user && submitted.team.contains(app.user) && submitted.status==SUBMITTED);
+        try {
+            check(new IdeaDAO().findBySubmitterId(app.currentUserId).stream()
+                    .anyMatch(idea->idea.getTitle().equals("Accessible Campus Map")));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify persisted idea",e);
+        }
         snap("submitted");
         fire("Back to My Ideas");
         later(()->{
