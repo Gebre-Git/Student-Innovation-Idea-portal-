@@ -263,10 +263,10 @@ public class PortalApp extends Application {
         var top=row(24,label(heading,24,INK,true),space(),calendar,divider,
             row(11,avatar(user,40),identity()));
         for(Node item:List.of(calendar,divider)) {
-            item.visibleProperty().bind(root.widthProperty().greaterThanOrEqualTo(1040));
+            item.visibleProperty().bind(root.widthProperty().greaterThanOrEqualTo(1240));
             item.managedProperty().bind(item.visibleProperty());
         }
-        top.setPadding(new Insets(0,36,0,36));
+        top.setPadding(new Insets(0,160,0,36));
         top.setPrefHeight(82);
         top.setStyle("-fx-background-color:white;-fx-border-color:#e1e7e9;-fx-border-width:0 0 1 0;");
         content=col(22);
@@ -615,7 +615,7 @@ public class PortalApp extends Application {
         campus.getTransforms().add(scale);
         var viewport=scroll(layout);
         viewport.setFitToHeight(true);
-        viewport.setStyle("-fx-background-color:linear-gradient(to bottom right,#dff4ed,#f5f8f7);");
+        viewport.setStyle("-fx-padding:40 0 0 0;-fx-background-color:linear-gradient(to bottom right,#dff4ed,#f5f8f7);");
         root.getChildren().setAll(viewport);
     }
     void submitForm() {

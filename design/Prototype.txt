@@ -6,7 +6,8 @@ from the project directory or use mvn compile javafx:run. After pulling,
 restart from source to see updated artwork and controls. An extracted Linux
 archive is a separate copy and does not change when you pull the repository.
 
-Drag the title bar to move the window. Double-click it to maximize or restore.
+Drag the space left of the window controls to move the window. Double-click
+that space to maximize or restore.
 Drag any edge or corner to resize. At smaller widths, hover over a sidebar
 icon to see its name. Scroll to reach the rest of a form on a short screen.
 

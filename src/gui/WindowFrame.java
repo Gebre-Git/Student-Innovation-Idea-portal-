@@ -7,7 +7,8 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
-import javafx.scene.layout.BorderPane;
+import javafx.geometry.Pos;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.Region;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
@@ -32,9 +33,8 @@ final class WindowFrame {
         var maximize=control("Maximize",this::toggle);
         stage.maximizedProperty().addListener((o,old,value)->describe(maximize,value?"Restore":"Maximize"));
         var close=control("Close",stage::close);
-        close.getStyleClass().add("window-close");
 
-        var handle=grow(row(10,Art.icon("bulb","#92e2ca",18),label(stage.getTitle(),13,WHITE,true)));
+        var handle=space();
         handle.setOnMousePressed(this::remember);
         handle.setOnMouseDragged(e->{
             if(e.isPrimaryButtonDown() && !stage.isMaximized()) {
@@ -45,11 +45,14 @@ final class WindowFrame {
         handle.setOnMouseClicked(e->{
             if(e.getButton()==MouseButton.PRIMARY && e.getClickCount()==2) toggle();
         });
-        var bar=row(4,handle,minimize,maximize,close);
-        bar.setPadding(new Insets(5,7,5,15));
-        bar.setStyle("-fx-background-color:#103737;");
+        var controls=row(8,handle,minimize,maximize,close);
+        controls.setMaxHeight(Region.USE_PREF_SIZE);
+        controls.setPickOnBounds(false);
+        // Keep the compact sidebar's first navigation button clickable.
+        StackPane.setMargin(controls,new Insets(10,16,0,80));
+        StackPane.setAlignment(controls,Pos.TOP_RIGHT);
         var bounds=Screen.getPrimary().getVisualBounds();
-        var scene=new Scene(new BorderPane(page,bar,null,null,null),
+        var scene=new Scene(new StackPane(page,controls),
             Math.min(1440,bounds.getWidth()),Math.min(900,bounds.getHeight()));
         scene.addEventFilter(MouseEvent.MOUSE_MOVED,e->{
             edges(e,scene);
@@ -106,7 +109,7 @@ final class WindowFrame {
     }
 
     private void describe(Button button,String name) {
-        button.setGraphic(Art.icon(name,WHITE,18));
+        button.setGraphic(Art.icon(name,GREEN,18));
         button.setAccessibleText(name);
         button.setTooltip(new Tooltip(name));
     }
