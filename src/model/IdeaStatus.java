@@ -1,4 +1,8 @@
 package model;
 
-public class IdeaStatus {
+public enum IdeaStatus {
+    SUBMITTED,
+    UNDER_REVIEW,
+    APPROVED,
+    REJECTED
 }
