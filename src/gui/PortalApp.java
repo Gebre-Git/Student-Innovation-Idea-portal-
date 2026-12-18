@@ -706,7 +706,7 @@ public class PortalApp extends Application {
             if(select(ASSIGNED).isEmpty()) content.getChildren().add(empty("No ideas assigned yet."));
             for(Idea i:select(ASSIGNED)){
                 var feedback=i.feedback.isEmpty()?"No admin feedback yet.":i.feedback.get(0).text();
-                content.getChildren().add(panel(row(12,symbol(i),grow(title(i.title)),badge(i.status),link("View idea",()->detail(i))),
+                content.getChildren().add(panel(row(12,symbol(i),grow(wrappedTitle(i.title)),badge(i.status),link("View idea",()->detail(i))),
                     line(),body("Team  •  "+members(i)),label("Latest admin feedback",14,INK,true),body(feedback)));
             }
             return;
@@ -780,7 +780,7 @@ public class PortalApp extends Application {
                 if(user.role==STUDENT && !i.team.contains(user)) actions.getChildren().add(primary("Join team",()->join(i)));
                 var text=label(i.description.replace('\n',' '),14,MUTED,false);
                 text.setMinWidth(0);
-                var item=panel(row(13,symbol(i),grow(title(i.title)),badge(i.status)),text,actions);
+                var item=panel(row(13,symbol(i),grow(wrappedTitle(i.title)),badge(i.status)),text,actions);
                 item.setSpacing(9);
                 item.setPadding(new Insets(16,22,16,22));
                 results.getChildren().add(item);

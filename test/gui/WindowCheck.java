@@ -2,6 +2,7 @@ package gui;
 
 import javafx.application.Platform;
 import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Region;
@@ -63,6 +64,16 @@ public class WindowCheck {
             check(GridPane.getRowIndex(second)==(width==1440?0:1),"Dashboard layout at "+width);
             check(cards.getBoundsInParent().getMaxY()<app.content.getChildren().get(2).getBoundsInParent().getMinY(),"Overlapping cards");
         }
+        app.user=app.db.helper;
+        String longTitle="Solar charging stations for students across the library and engineering buildings";
+        app.select(PortalApp.ASSIGNED).get(0).title=longTitle;
+        app.go(PortalApp.DASH);
+        resize(frame,800,540);
+        var heading=app.content.lookupAll(".label").stream().filter(Label.class::isInstance)
+            .map(Label.class::cast).filter(l->longTitle.equals(l.getText())).findFirst().orElseThrow();
+        check(heading.getHeight()>heading.getFont().getSize()*2,"Long idea title did not wrap");
+        check(heading.getBoundsInParent().getMaxY()<=heading.getParent().getLayoutBounds().getMaxY(),
+            "Title spills outside the card header");
         control(stage,"Maximize").fire();
         check(stage.isMaximized(),"Maximize");
         control(stage,"Restore").fire();
