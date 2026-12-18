@@ -747,7 +747,12 @@ public class PortalApp extends Application {
             return;
         }
 
-        var search=input("Search by title, description or submitter");
+        String searchHint="Search by title, description or submitter";
+        var search=new TextField();
+        search.setAccessibleText(searchHint);
+        search.setTooltip(new Tooltip(searchHint));
+        search.promptTextProperty().bind(Bindings.when(search.widthProperty().lessThan(340))
+            .then("Search ideas").otherwise(searchHint));
         search.setText(keyword);
         var cats=combo(categoryOptions,category);
         cats.getItems().add(0,"All categories");

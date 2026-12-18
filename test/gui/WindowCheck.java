@@ -47,6 +47,14 @@ public class WindowCheck {
         check(create.localToScene(create.getBoundsInLocal()).getMaxY()<=frame.getHeight(),
             "Registration action falls below the compact window");
         app.user=app.db.student;
+        app.go(PortalApp.TEAMS);
+        resize(frame,800,540);
+        var search=(TextField)app.content.lookup(".text-field");
+        check("Search ideas".equals(search.getPromptText()),"Compact search hint");
+        search.setText("shuttle");
+        resize(frame,1440,900);
+        check(search.getPromptText().equals(search.getAccessibleText()),"Full search hint");
+        check("shuttle".equals(search.getText()),"Lost search query on resize");
         app.go(PortalApp.DASH);
         for(int width:new int[]{1440,800,1190,1440}) {
             resize(frame,width,800);
