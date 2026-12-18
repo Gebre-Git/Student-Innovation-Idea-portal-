@@ -5,6 +5,7 @@ import dao.IdeaDAO;
 import dao.UserDAO;
 import database.DatabaseConnection;
 import javafx.application.Application;
+import javafx.beans.binding.Bindings;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 import javafx.geometry.*;
@@ -46,11 +47,9 @@ public class PortalApp extends Application {
     Stage stage;
     @Override public void start(Stage window) {
         stage=window;
-        var scene=new Scene(root,1440,900);
-        scene.getStylesheets().add(getClass().getResource("portal.css").toExternalForm());
         stage.setTitle("SIT Student Innovation Idea Portal");
-        stage.setMinWidth(1190);
-        stage.setMinHeight(740);
+        var scene=new WindowFrame(stage).create(root);
+        scene.getStylesheets().add(getClass().getResource("portal.css").toExternalForm());
         stage.setScene(scene);
         try {
             DatabaseConnection.initialize();
@@ -179,6 +178,33 @@ public class PortalApp extends Application {
         s.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         return s;
     }
+    // Rearrange the same controls so resizing preserves input, focus and validation.
+    static GridPane columns(Region left,Region right,int percent,int breakpoint) {
+        var grid=new GridPane();
+        grid.setHgap(22);
+        grid.setVgap(22);
+        grid.add(left,0,0);
+        grid.add(right,1,0);
+        var first=new ColumnConstraints();
+        var second=new ColumnConstraints();
+        GridPane.setValignment(left,VPos.TOP);
+        GridPane.setValignment(right,VPos.TOP);
+        left.setMinWidth(0);
+        right.setMinWidth(0);
+        Consumer<Boolean> arrange=stacked->{
+            GridPane.setColumnIndex(right,stacked?0:1);
+            GridPane.setRowIndex(right,stacked?1:0);
+            first.setPercentWidth(stacked?100:percent);
+            second.setPercentWidth(100-percent);
+            grid.getColumnConstraints().setAll(stacked?List.of(first):List.of(first,second));
+        };
+        arrange.accept(false);
+        grid.widthProperty().addListener((o,old,width)->{
+            boolean stacked=width.doubleValue()<breakpoint;
+            if(stacked!=(old.doubleValue()<breakpoint) || old.doubleValue()==0) arrange.accept(stacked);
+        });
+        return grid;
+    }
     Button nav(String text,String glyph) {
         var b=button(text,"nav","",()->go(text));
         b.setGraphic(icon(glyph,page.equals(text)?WHITE:"#c4ddda",20));
@@ -208,6 +234,19 @@ public class PortalApp extends Application {
         var divider=line();
         divider.setOpacity(.16);
         bar.getChildren().addAll(filler,divider,exit);
+        var compact=root.widthProperty().lessThan(1190);
+        var size=Bindings.when(compact).then(78).otherwise(244);
+        bar.minWidthProperty().bind(size);
+        bar.prefWidthProperty().bind(size);
+        bar.maxWidthProperty().bind(size);
+        bar.paddingProperty().bind(Bindings.when(compact).then(new Insets(16,10,16,10)).otherwise(bar.getPadding()));
+        name.visibleProperty().bind(compact.not());
+        name.managedProperty().bind(name.visibleProperty());
+        for(Node node:bar.getChildren()) if(node instanceof Button b) {
+            b.setTooltip(new Tooltip(b.getText()));
+            b.setAccessibleText(b.getText());
+            b.contentDisplayProperty().bind(Bindings.when(compact).then(ContentDisplay.GRAPHIC_ONLY).otherwise(ContentDisplay.LEFT));
+        }
         return bar;
     }
     VBox identity() {
@@ -220,13 +259,19 @@ public class PortalApp extends Application {
         var divider=width(new Region(),1);
         divider.setStyle("-fx-background-color:#e0e7e9;");
         divider.setMaxHeight(34);
-        var top=row(24,label(heading,24,INK,true),space(),row(9,icon("calendar",MUTED,17),small(date)),divider,
+        var calendar=row(9,icon("calendar",MUTED,17),small(date));
+        var top=row(24,label(heading,24,INK,true),space(),calendar,divider,
             row(11,avatar(user,40),identity()));
+        for(Node item:List.of(calendar,divider)) {
+            item.visibleProperty().bind(root.widthProperty().greaterThanOrEqualTo(1040));
+            item.managedProperty().bind(item.visibleProperty());
+        }
         top.setPadding(new Insets(0,36,0,36));
         top.setPrefHeight(82);
         top.setStyle("-fx-background-color:white;-fx-border-color:#e1e7e9;-fx-border-width:0 0 1 0;");
         content=col(22);
-        content.setPadding(new Insets(28,36,30,36));
+        content.paddingProperty().bind(Bindings.when(root.widthProperty().lessThan(1050))
+            .then(new Insets(18)).otherwise(new Insets(28,36,30,36)));
         var center=new BorderPane(scroll(content),top,null,null,null);
         root.getChildren().setAll(row(0,sidebar(),grow(center)));
     }
@@ -339,15 +384,25 @@ public class PortalApp extends Application {
 
     Button submitButton() { return button(SUBMIT,"primary","plus",()->go(SUBMIT)); }
     StackPane hero() {
-        var intro=col(11,width(label("Welcome back, "+user.name.split(" ")[0]+"!",30,INK,true),440),
+        var intro=col(11,label("Welcome back, "+user.name.split(" ")[0]+"!",30,INK,true),
             label("Here’s what’s happening with your ideas and teams.",15,"#416261",false),
             row(0,submitButton()));
+        intro.setMaxWidth(440);
+        StackPane.setAlignment(intro,Pos.CENTER_LEFT);
         intro.setAlignment(Pos.CENTER_LEFT);
         intro.setPadding(new Insets(0,0,0,32));
         VBox.setMargin(intro.getChildren().get(2),new Insets(10,0,0,0));
         var art=new Art().campus();
-        var hero=new StackPane(art,intro);
-        StackPane.setAlignment(art,Pos.CENTER_RIGHT);
+        var picture=new Group(art);
+        var hero=new StackPane(picture,intro);
+        var scale=Bindings.min(1,Bindings.max(.4,hero.widthProperty().subtract(360).divide(560)));
+        var transform=new javafx.scene.transform.Scale();
+        transform.xProperty().bind(scale);
+        transform.yProperty().bind(scale);
+        art.getTransforms().add(transform);
+        StackPane.setAlignment(picture,Pos.BOTTOM_RIGHT);
+        hero.setMinHeight(200);
+        hero.setMinWidth(0);
         hero.setStyle("-fx-background-color:linear-gradient(to right,#e1f5ee,#cbece1);-fx-background-radius:16;");
         var clip=new javafx.scene.shape.Rectangle();
         clip.widthProperty().bind(hero.widthProperty());
@@ -406,11 +461,9 @@ public class PortalApp extends Application {
         if(user.role!=STUDENT){ staff(); return; }
         var ideas=summary(MY);
         var teams=summary(TEAMS);
-        var cards=row(22,ideas,teams);
+        var cards=columns(ideas,teams,58,930);
         ideas.setAlignment(Pos.TOP_LEFT);
         teams.setAlignment(Pos.TOP_LEFT);
-        ideas.prefWidthProperty().bind(cards.widthProperty().subtract(22).multiply(.58));
-        teams.prefWidthProperty().bind(cards.widthProperty().subtract(22).multiply(.42));
         var activity=panel(title("Recent Activity"));
         activity.setPadding(new Insets(20,23,12,23));
         activity.setSpacing(5);
@@ -545,12 +598,25 @@ public class PortalApp extends Application {
         if(!register) {
             form.getChildren().addAll(line(),label("Staff roles are assigned by an admin.",13,MUTED,true));
         }
-        var brand=col(14,label("SIT",40,GREEN,true),label("Student Innovation\nIdea Portal",42,INK,true),new Art().campus());
-        brand.setAlignment(Pos.CENTER_LEFT);
-        var layout=row(72,brand,form);
+        var campus=new Art().campus();
+        var picture=new Group(campus);
+        var heading=label("Student Innovation\nIdea Portal",42,INK,true);
+        var brand=col(14,label("SIT",40,GREEN,true),heading,picture);
+        var layout=row(0,brand,form);
+        layout.setPadding(new Insets(20));
         layout.setAlignment(Pos.CENTER);
-        layout.setStyle("-fx-background-color:linear-gradient(to bottom right,#dff4ed,#f5f8f7);");
-        root.getChildren().setAll(layout);
+        var compact=layout.widthProperty().lessThan(1120);
+        layout.spacingProperty().bind(Bindings.when(compact).then(20).otherwise(60));
+        heading.styleProperty().bind(Bindings.when(compact)
+            .then(heading.getStyle()+"-fx-font-size:24px;").otherwise(heading.getStyle()));
+        var scale=new javafx.scene.transform.Scale();
+        scale.xProperty().bind(Bindings.min(1,Bindings.max(.4,layout.widthProperty().subtract(540).divide(560))));
+        scale.yProperty().bind(scale.xProperty());
+        campus.getTransforms().add(scale);
+        var viewport=scroll(layout);
+        viewport.setFitToHeight(true);
+        viewport.setStyle("-fx-background-color:linear-gradient(to bottom right,#dff4ed,#f5f8f7);");
+        root.getChildren().setAll(viewport);
     }
     void submitForm() {
         var name=input("Give your idea a clear title");
@@ -623,7 +689,8 @@ public class PortalApp extends Application {
         var form=panel(title("Idea information"),line(),field("Title",name),field("Description",desc),field("Category",cat),extra,err,
             row(12,space(),button("Cancel","","",()->go(DASH)),save));
         var info=width(panel(title("After submission"),badge(SUBMITTED),body("You’ll automatically join the team. Track the review and read admin feedback in My Ideas.")),300);
-        var layout=row(22,grow(form),info);
+        info.setMaxWidth(MAX);
+        var layout=columns(form,info,70,880);
         layout.setAlignment(Pos.TOP_LEFT);
         info.setMaxHeight(Region.USE_PREF_SIZE);
         content.getChildren().add(layout);
@@ -640,10 +707,11 @@ public class PortalApp extends Application {
             }
             return;
         }
-        var counts=row(18);
+        var counts=new TilePane(12,12);
         for(Status s:Status.values()){
             var card=panel(badge(s),label(""+db.ideas.stream().filter(i->i.status==s).count(),30,INK,true));
-            card.setPrefWidth(1);
+            card.prefWidthProperty().bind(Bindings.when(counts.widthProperty().lessThan(790))
+                .then(counts.widthProperty().subtract(14).divide(2)).otherwise(counts.widthProperty().subtract(40).divide(4)));
             counts.getChildren().add(grow(card));
         }
         content.getChildren().add(counts);
@@ -654,7 +722,7 @@ public class PortalApp extends Application {
             v.setSpacing(15);
             if(items.isEmpty()) v.getChildren().add(empty("Nothing waiting for review."));
             for(Idea i:items.stream().limit(3).toList()) v.getChildren().add(clickable(row(14,symbol(i),grow(col(4,label(i.title,15,INK,true),small(i.category))),
-                width(small(i.author.name),155),width(small(date(i.history.get(0).time())),122),width(row(0,badge(i.status)),145),icon("right",GREEN,18)),()->detail(i)));
+                small(i.author.name),small(date(i.history.get(0).time())),width(row(0,badge(i.status)),145),icon("right",GREEN,18)),()->detail(i)));
             content.getChildren().add(v);
         }
     }
@@ -683,7 +751,8 @@ public class PortalApp extends Application {
         var states=combo(Arrays.stream(Status.values()).filter(s->!page.equals(QUEUE)||s==SUBMITTED||s==UNDER_REVIEW).map(Status::toString).toList(),status);
         states.getItems().add(0,"All statuses");
         states.setValue(status);
-        var filters=row(12,icon("search",MUTED,20),grow(search),width(cats,258),width(states,175),link("Reset",()->go(page)));
+        var filters=new FlowPane(12,12,icon("search",MUTED,20),search,width(cats,258),width(states,175),link("Reset",()->go(page)));
+        search.prefWidthProperty().bind(Bindings.max(216,filters.widthProperty().subtract(user.role==STUDENT && !page.equals(TEAMS)?780:590)));
         search.setMinWidth(95);
         if(user.role==STUDENT && !page.equals(TEAMS)) filters.getChildren().add(submitButton());
         var results=col(14);
@@ -814,7 +883,8 @@ public class PortalApp extends Application {
         }
         left.setMinWidth(0);
         left.setPrefWidth(1);
-        var layout=row(22,grow(left),right);
+        right.setMaxWidth(MAX);
+        var layout=columns(left,right,64,930);
         layout.setAlignment(Pos.TOP_LEFT);
         content.getChildren().addAll(top,layout);
     }
@@ -848,7 +918,7 @@ public class PortalApp extends Application {
                 }));
                 role.setDisable(p==user||db.ideas.stream().anyMatch(i->i.helper==p||i.team.contains(p)));
                 save.disableProperty().bind(role.valueProperty().isEqualTo(p.role));
-                list.getChildren().add(row(14,avatar(p,36),grow(label(p.name,15,INK,true)),width(small(p.email),250),width(role,150),save));
+                list.getChildren().add(row(14,avatar(p,36),grow(label(p.name,15,INK,true)),grow(small(p.email)),width(role,150),save));
             }
             content.getChildren().add(list);
         }

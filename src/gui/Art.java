@@ -9,6 +9,10 @@ import javafx.scene.shape.StrokeLineJoin;
 class Art {
     static Canvas icon(String name,String color,int size) {
         String path=switch(name) {
+            case "Minimize" -> "M4 16H20";
+            case "Maximize" -> "M6 4H18Q20 4 20 6V18Q20 20 18 20H6Q4 20 4 18V6Q4 4 6 4Z";
+            case "Restore" -> "M8 8V4H20V16H16 M4 8H16V20H4Z";
+            case "Close" -> "M5 5L19 19 M19 5L5 19";
             case "home" -> "M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z";
             case "browse" -> "M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12 M16 8L13.5 13.5L8 16L10.5 10.5Z";
             case "search" -> "M18 10.5A7.5 7.5 0 1 1 3 10.5A7.5 7.5 0 1 1 18 10.5 M16 16L21 21";

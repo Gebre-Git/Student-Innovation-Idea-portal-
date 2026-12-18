@@ -93,6 +93,9 @@ public class PrototypeCheck {
         }
     }
     static void snap(String name) {
+        // Allow width-dependent layouts to reflow before capturing the screen.
+        app.stage.getScene().getRoot().applyCss();
+        app.stage.getScene().getRoot().layout();
         WritableImage img=app.stage.getScene().snapshot(null);
         int w=(int)img.getWidth(), h=(int)img.getHeight();
         check(w==1440 && h==900);
