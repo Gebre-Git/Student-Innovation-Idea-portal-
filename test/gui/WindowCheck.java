@@ -40,6 +40,12 @@ public class WindowCheck {
         email.setText("draft@sit.edu");
         resize(frame,800,540);
         check(email.getScene()==stage.getScene() && email.getText().equals("draft@sit.edu"),"Lost draft");
+        app.auth(true);
+        resize(frame,800,540);
+        var create=app.root.lookupAll(".button").stream().filter(Button.class::isInstance)
+            .map(Button.class::cast).filter(b->"Create account".equals(b.getText())).findFirst().orElseThrow();
+        check(create.localToScene(create.getBoundsInLocal()).getMaxY()<=frame.getHeight(),
+            "Registration action falls below the compact window");
         app.user=app.db.student;
         app.go(PortalApp.DASH);
         for(int width:new int[]{1440,800,1190,1440}) {
