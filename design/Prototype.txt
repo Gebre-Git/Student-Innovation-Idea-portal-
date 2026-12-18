@@ -1,21 +1,18 @@
 SIT Student Innovation Idea Portal
-JavaFX desktop prototype • 1440 × 900
+JavaFX desktop portal • 800 × 540 minimum
 
-Run ./run-portal in the project directory. The local Linux x86-64 build includes
-a Java runtime. To build from source, use JDK 17 or later and Maven, then run
-mvn compile javafx:run. The portable Linux archive also runs via ./Launch
-after extraction on a desktop with GTK 3 and X11 or XWayland.
+From a fresh checkout, install JDK 17 or later and Maven. Run ./run-portal
+from the project directory or use mvn compile javafx:run. After pulling,
+restart from source to see updated artwork and controls. An extracted Linux
+archive is a separate copy and does not change when you pull the repository.
 
-Use the password portal with any of these demonstration accounts.
+Drag the title bar to move the window. Double-click it to maximize or restore.
+Drag any edge or corner to resize. At smaller widths, hover over a sidebar
+icon to see its name. Scroll to reach the rest of a form on a short screen.
 
-Student     hana@sit.edu
-Admin       selam@sit.edu
-Helper      dawit@sit.edu
-
-Use sample credentials only. Registration creates a student account. This
-prototype keeps credentials and edits in memory for a single run. Sign out
-to switch roles without losing changes. Closing the application resets the
-workspace. The existing SQLite database is untouched.
+Register a student account to sign in. Accounts and submitted ideas use the
+local SQLite database. The walkthrough below uses the temporary test accounts
+and sample data created by PrototypeCheck.
 
 Walkthrough
 1. As Hana, submit a new idea. Choose Other for a new category. Return to

@@ -5,6 +5,11 @@ if command -v mvn >/dev/null && command -v java >/dev/null; then
     exec mvn compile javafx:run
 fi
 if [ -x target/SIT-Portal/Launch ]; then
+    jar=target/SIT-Portal/portal.jar
+    if [ ! -f "$jar" ] || [ -n "$(find src database/schema.sql pom.xml -type f -newer "$jar" -print -quit)" ]; then
+        echo 'The local portal build is outdated. Install JDK 17+ and Maven and run ./run-portal again.' >&2
+        exit 1
+    fi
     exec ./target/SIT-Portal/Launch
 fi
 echo 'Install JDK 17 or later and Maven to run the JavaFX project from source.' >&2
