@@ -39,12 +39,13 @@
 .combo-box:disabled { -fx-opacity: .84; -fx-background-color: #f4f6f7; }
 .combo-box:disabled .list-cell { -fx-opacity: 1; -fx-text-fill: #465965; }
 .window-control {
-    -fx-padding: 5 10;
-    -fx-background-color: transparent;
-    -fx-border-color: transparent;
+    -fx-padding: 6;
+    -fx-background-color: #e5f5ee;
+    -fx-background-radius: 50%;
+    -fx-border-color: #c7e8db;
+    -fx-border-radius: 50%;
     -fx-graphic-text-gap: 0;
 }
-.window-control:hover { -fx-background-color: #24605a; }
-.window-control:pressed { -fx-background-color: #117b6d; }
-.window-close:hover { -fx-background-color: #b93643; }
-.window-control:focused { -fx-border-color: #92e2ca; }
+.window-control:hover { -fx-background-color: #cef0e2; -fx-border-color: #87cdb7; }
+.window-control:pressed { -fx-background-color: #b5e6d5; }
+.window-control:focused { -fx-border-color: #078170; }
