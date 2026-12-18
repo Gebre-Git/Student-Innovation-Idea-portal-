@@ -526,7 +526,6 @@ public class PortalApp extends Application {
         var form=width(panel(label(register?"Create an account":"Sign in",28,INK,true),
             body(register?"Registration creates a student account. Staff roles are assigned by an admin.":"Use your portal email and password to continue.")),460);
         form.setMaxHeight(Region.USE_PREF_SIZE);
-        form.setPadding(new Insets(34));
         if(register) form.getChildren().addAll(
             field("Full name",name),field("Email",email),field("Password",pass),
             field("Confirm password",confirmation));
@@ -603,7 +602,12 @@ public class PortalApp extends Application {
         var heading=label("Student Innovation\nIdea Portal",42,INK,true);
         var brand=col(14,label("SIT",40,GREEN,true),heading,picture);
         var layout=row(0,brand,form);
-        layout.setPadding(new Insets(20));
+        var shortWindow=root.heightProperty().lessThan(680);
+        layout.paddingProperty().bind(Bindings.when(shortWindow)
+            .then(new Insets(6,20,6,20)).otherwise(new Insets(20)));
+        form.paddingProperty().bind(Bindings.when(shortWindow)
+            .then(new Insets(14,34,14,34)).otherwise(new Insets(34)));
+        form.spacingProperty().bind(Bindings.when(shortWindow).then(8).otherwise(16));
         layout.setAlignment(Pos.CENTER);
         var compact=layout.widthProperty().lessThan(1120);
         layout.spacingProperty().bind(Bindings.when(compact).then(20).otherwise(60));
