@@ -32,21 +32,52 @@ public class IdeaDAO {
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """;
-        try (Connection connection = DatabaseConnection.connect();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, idea.getTitle());
-            statement.setString(2, idea.getDescription());
-            statement.setInt(3, idea.getCategoryId());
-            statement.setInt(4, idea.getSubmittedByUserId());
-            setNullableInteger(statement, 5, idea.getHelperId());
-            setNullableInteger(statement, 6, idea.getReviewedByAdminId());
-            statement.setString(7, idea.getStatus());
-            if (statement.executeUpdate() != 1) {
-                return OptionalInt.empty();
-            }
-            try (Statement query = connection.createStatement();
-                 ResultSet row = query.executeQuery("SELECT last_insert_rowid()")) {
-                return row.next() ? OptionalInt.of(row.getInt(1)) : OptionalInt.empty();
+        try (Connection connection = DatabaseConnection.connect()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    statement.setString(1, idea.getTitle());
+                    statement.setString(2, idea.getDescription());
+                    statement.setInt(3, idea.getCategoryId());
+                    statement.setInt(4, idea.getSubmittedByUserId());
+                    setNullableInteger(statement, 5, idea.getHelperId());
+                    setNullableInteger(statement, 6, idea.getReviewedByAdminId());
+                    statement.setString(7, idea.getStatus());
+                    if (statement.executeUpdate() != 1) {
+                        connection.rollback();
+                        return OptionalInt.empty();
+                    }
+                }
+                int ideaId;
+                try (Statement query = connection.createStatement();
+                     ResultSet row = query.executeQuery("SELECT last_insert_rowid()")) {
+                    if (!row.next()) {
+                        connection.rollback();
+                        return OptionalInt.empty();
+                    }
+                    ideaId = row.getInt(1);
+                }
+                try (PreparedStatement history = connection.prepareStatement("""
+                        INSERT INTO status_history (idea_id, old_status, new_status, admin_id)
+                        VALUES (?, NULL, ?, ?)
+                        """)) {
+                    history.setInt(1, ideaId);
+                    history.setString(2, idea.getStatus());
+                    setNullableInteger(history, 3, idea.getReviewedByAdminId());
+                    if (history.executeUpdate() != 1) {
+                        connection.rollback();
+                        return OptionalInt.empty();
+                    }
+                }
+                connection.commit();
+                return OptionalInt.of(ideaId);
+            } catch (SQLException e) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                throw e;
             }
         }
     }

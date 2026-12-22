@@ -1,8 +1,10 @@
 package gui;
 
 import dao.CategoryDAO;
+import dao.CommentDAO;
 import dao.IdeaDAO;
 import dao.IdeaMemberDAO;
+import dao.StatusHistoryDAO;
 import dao.UserDAO;
 import javafx.application.Platform;
 import javafx.stage.Stage;
@@ -73,20 +75,20 @@ public class PrototypeCheck {
     static void seedIdeas() {
         CategoryDAO categories=new CategoryDAO();
         IdeaDAO ideas=new IdeaDAO();
+        CommentDAO comments=new CommentDAO();
+        dao.ReviewDAO reviews=new dao.ReviewDAO();
         UserDAO users=new UserDAO();
         try {
-            int adminId=users.findByEmail(app.db.admin.email).orElseThrow().getUserId();
             for(Workspace.Idea preview:app.db.ideas) {
                 int authorId=users.findByEmail(preview.author.email).orElseThrow().getUserId();
                 int categoryId=categories.findByName(preview.category).orElseThrow().getCategoryId();
                 Integer helperId=preview.helper==null
                         ? null
                         : users.findByEmail(preview.helper.email).orElseThrow().getUserId();
-                Integer reviewerId=preview.status==SUBMITTED ? null : adminId;
                 var createdAt=preview.history.get(0).time();
                 var updatedAt=preview.history.get(preview.history.size()-1).time();
                 var idea=new model.Idea(0,preview.title,preview.description,categoryId,authorId,
-                        helperId,reviewerId,preview.status.name(),createdAt,updatedAt);
+                        helperId,null,model.Idea.STATUS_SUBMITTED,createdAt,updatedAt);
                 int ideaId=ideas.saveIdeaAndReturnId(idea)
                         .orElseThrow(()->new IllegalStateException("Unable to seed idea: "+preview.title));
                 IdeaMemberDAO members=new IdeaMemberDAO();
@@ -96,10 +98,35 @@ public class PrototypeCheck {
                         throw new IllegalStateException("Unable to seed team member for idea: "+preview.title);
                     }
                 }
+                model.IdeaStatus previous=model.IdeaStatus.SUBMITTED;
+                for(Workspace.Event event:preview.history.subList(1,preview.history.size())) {
+                    String[] transition=event.text().split(" → ",2);
+                    if(transition.length!=2) {
+                        throw new IllegalStateException("Invalid fixture status history: "+event.text());
+                    }
+                    model.IdeaStatus next=ideaStatus(transition[1]);
+                    int actorId=users.findByEmail(event.actor().email).orElseThrow().getUserId();
+                    String feedback=preview.feedback.stream()
+                            .filter(comment->comment.time().equals(event.time()))
+                            .map(Workspace.Event::text)
+                            .findFirst()
+                            .orElse("");
+                    if(!reviews.recordStatusChange(ideaId,previous,next,actorId,feedback)) {
+                        throw new IllegalStateException("Unable to seed status history for idea: "+preview.title);
+                    }
+                    previous=next;
+                }
             }
         } catch(Exception e) {
             throw new RuntimeException("Unable to seed prototype ideas",e);
         }
+    }
+    static model.IdeaStatus ideaStatus(String label) {
+        return Arrays.stream(Workspace.Status.values())
+                .filter(status->status.toString().equals(label))
+                .map(status->model.IdeaStatus.valueOf(status.name()))
+                .findFirst()
+                .orElseThrow(()->new IllegalArgumentException("Unknown status: "+label));
     }
     static void snap(String name) {
         if(Boolean.getBoolean("portal.skipScreenshots")) return;
@@ -271,6 +298,19 @@ public class PrototypeCheck {
         snap("approval");
         fire("Approve");
         check(submitted.status==APPROVED && submitted.history.size()==3 && submitted.feedback.size()==1);
+        try {
+            var stored=new IdeaDAO().findById(submittedId).orElseThrow();
+            var history=new StatusHistoryDAO().findByIdeaId(submittedId);
+            var comments=new CommentDAO().getCommentsForIdea(submittedId);
+            check(stored.getStatus().equals("APPROVED"));
+            check(stored.getReviewedByAdminId()==app.currentUserId);
+            check(history.size()==3);
+            check(history.get(1).getNewStatus()==model.IdeaStatus.UNDER_REVIEW);
+            check(history.get(2).getNewStatus()==model.IdeaStatus.APPROVED);
+            check(comments.size()==1 && comments.get(0).getCommentText().contains("accessible entrances"));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify persisted review decision",e);
+        }
         check(!submitted.canReadFeedback(app.db.abel));
         check(find(Button.class).stream().noneMatch(b->"Approve".equals(b.getText())));
         app.detail(app.db.ideas.get(2));
@@ -287,6 +327,7 @@ public class PrototypeCheck {
         login(app.db.student);
         app.go(MY);
         app.detail(submitted);
+        check(submitted.history.size()==3 && submitted.feedback.size()==1);
         snap("details");
         fire("Sign out");
         login(app.db.admin);
@@ -298,6 +339,21 @@ public class PrototypeCheck {
         fire("Reject");
         check(rejected.status==REJECTED && rejected.feedback.get(0).text().contains("sensor budget"));
         check(find(Button.class).stream().noneMatch(b->"Reject".equals(b.getText())));
+        String followUp="Please add the revised pilot timeline before resubmission.";
+        app.detail(rejected);
+        find(TextArea.class).get(0).setText(followUp);
+        fire("Post comment");
+        check(rejected.feedback.get(0).text().equals(followUp));
+        Integer rejectedId=app.persistedIdeaIds.get(rejected);
+        try {
+            check(rejectedId!=null);
+            check(new CommentDAO().getCommentsForIdea(rejectedId).stream()
+                    .anyMatch(comment->comment.getCommentText().equals(followUp)));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify persisted admin comment",e);
+        }
+        app.go(ALL);
+        check(rejected.feedback.get(0).text().equals(followUp));
         fire("Sign out");
         fire("Create an account");
         var fields=find(TextField.class);

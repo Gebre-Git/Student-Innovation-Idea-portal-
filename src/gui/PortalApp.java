@@ -1,8 +1,11 @@
 package gui;
 
 import dao.CategoryDAO;
+import dao.CommentDAO;
 import dao.IdeaDAO;
 import dao.IdeaMemberDAO;
+import dao.ReviewDAO;
+import dao.StatusHistoryDAO;
 import dao.UserDAO;
 import database.DatabaseConnection;
 import javafx.application.Application;
@@ -39,8 +42,11 @@ public class PortalApp extends Application {
     static final double MAX=Double.MAX_VALUE;
     final Workspace db=new Workspace();
     final CategoryDAO categoryDAO=new CategoryDAO();
+    final CommentDAO commentDAO=new CommentDAO();
     final IdeaDAO ideaDAO=new IdeaDAO();
     final IdeaMemberDAO ideaMemberDAO=new IdeaMemberDAO();
+    final ReviewDAO reviewDAO=new ReviewDAO();
+    final StatusHistoryDAO statusHistoryDAO=new StatusHistoryDAO();
     final UserDAO userDAO=new UserDAO();
     final Map<Idea,Integer> persistedIdeaIds=new IdentityHashMap<>();
     Person user;
@@ -348,6 +354,9 @@ public class PortalApp extends Application {
                 preview.category=categoryName;
             }
 
+            if(record.getCreatedAt()==null) {
+                throw new SQLException("Creation time missing for idea " + record.getIdeaId());
+            }
             try {
                 preview.status=Status.valueOf(record.getStatus());
             } catch(IllegalArgumentException e) {
@@ -360,6 +369,29 @@ public class PortalApp extends Application {
             preview.team.add(author);
             for(TeamMember member:ideaMemberDAO.findByIdeaId(record.getIdeaId())) {
                 preview.team.add(personForId(member.getUserId(),peopleById));
+            }
+            preview.history.clear();
+            boolean hasInitialEvent=false;
+            for(model.StatusHistory entry:statusHistoryDAO.findByIdeaId(record.getIdeaId())) {
+                Status next=Status.valueOf(entry.getNewStatus().name());
+                Person actor=entry.getAdminId()==null
+                        ? author
+                        : personForId(entry.getAdminId(),peopleById);
+                String text=entry.getOldStatus()==null
+                        ? next.toString()
+                        : Status.valueOf(entry.getOldStatus().name())+" → "+next;
+                preview.history.add(new Event(text,actor,entry.getChangedAt()));
+                if(entry.getOldStatus()==null) hasInitialEvent=true;
+            }
+            if(!hasInitialEvent) {
+                preview.history.add(0,new Event(SUBMITTED.toString(),author,record.getCreatedAt()));
+            }
+            preview.feedback.clear();
+            List<model.Comment> comments=commentDAO.getCommentsForIdea(record.getIdeaId());
+            Collections.reverse(comments);
+            for(model.Comment comment:comments) {
+                preview.feedback.add(new Event(comment.getCommentText(),
+                        personForId(comment.getAdminId(),peopleById),comment.getCreatedAt()));
             }
             usedPreviews.add(preview);
             persistedIdeaIds.put(preview,record.getIdeaId());
@@ -968,10 +1000,21 @@ public class PortalApp extends Application {
                 note.textProperty().addListener((o,a,b)->err.setText(""));
                 var actions=row(10,button("Post comment","","",()->{
                     if(note.getText().isBlank()){err.setText("Enter a comment to post.");return;}
-                    i.comment(user,note.getText(),LocalDateTime.now());
-                    db.log(i,"Admin left feedback on ","chat",null,LocalDateTime.now());
-                    detail(i);
-                    toast("Comment posted");
+                    try {
+                        Integer ideaId=persistedIdeaIds.get(i);
+                        if(ideaId==null || currentUserId<=0) {
+                            throw new SQLException("The idea or signed-in admin could not be identified.");
+                        }
+                        if(!commentDAO.saveComment(new model.Comment(ideaId,currentUserId,note.getText().strip()))) {
+                            throw new SQLException("The comment could not be saved.");
+                        }
+                        i.comment(user,note.getText(),LocalDateTime.now());
+                        db.log(i,"Admin left feedback on ","chat",null,LocalDateTime.now());
+                        detail(i);
+                        toast("Comment posted");
+                    } catch(SQLException e) {
+                        err.setText("Could not save comment: "+e.getMessage());
+                    }
                 }),space());
                 Consumer<Status> decide=next->{
                     var reason=note.getText().strip();
@@ -979,10 +1022,24 @@ public class PortalApp extends Application {
                     String verb=next==APPROVED?"Approve":next==REJECTED?"Reject":"Start review";
                     dialog(verb+"?","“"+i.title+"” will move to "+next+"."+(next!=UNDER_REVIEW?" This decision is final.":"")+
                         (reason.isEmpty()?"":" Your feedback will be shared with the team and helper."),verb,next==REJECTED,null,()->{
-                            i.change(user,next,reason,LocalDateTime.now());
-                            db.log(i,next+"  •  ","check",null,LocalDateTime.now());
-                            detail(i);
-                            toast("Status updated to "+next);
+                            try {
+                                Integer ideaId=persistedIdeaIds.get(i);
+                                if(ideaId==null || currentUserId<=0) {
+                                    throw new SQLException("The idea or signed-in admin could not be identified.");
+                                }
+                                if(!reviewDAO.recordStatusChange(ideaId,
+                                        model.IdeaStatus.valueOf(i.status.name()),
+                                        model.IdeaStatus.valueOf(next.name()),currentUserId,reason)) {
+                                    throw new SQLException("The review could not be saved; reload the idea and try again.");
+                                }
+                                LocalDateTime changedAt=LocalDateTime.now();
+                                i.change(user,next,reason,changedAt);
+                                db.log(i,next+"  •  ","check",null,changedAt);
+                                detail(i);
+                                toast("Status updated to "+next);
+                            } catch(SQLException e) {
+                                err.setText("Could not save review: "+e.getMessage());
+                            }
                         });
                 };
                 if(i.status==SUBMITTED) actions.getChildren().add(primary("Start review",()->decide.accept(UNDER_REVIEW)));
