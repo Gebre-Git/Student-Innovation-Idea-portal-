@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS idea_members (
     PRIMARY KEY (idea_id, user_id)
     );
 
+CREATE TABLE IF NOT EXISTS team_join_requests (
+                                                  idea_id      INTEGER     NOT NULL REFERENCES ideas(idea_id),
+    user_id      INTEGER     NOT NULL REFERENCES users(user_id),
+    status       VARCHAR(10) NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    requested_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_at   TIMESTAMP,
+    PRIMARY KEY (idea_id, user_id)
+    );
+
 CREATE TABLE IF NOT EXISTS comments (
                                         comment_id   INTEGER PRIMARY KEY AUTOINCREMENT,
                                         idea_id      INTEGER   NOT NULL REFERENCES ideas(idea_id),

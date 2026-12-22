@@ -6,6 +6,7 @@ import dao.IdeaDAO;
 import dao.IdeaMemberDAO;
 import dao.ReviewDAO;
 import dao.StatusHistoryDAO;
+import dao.TeamJoinRequestDAO;
 import dao.UserDAO;
 import database.DatabaseConnection;
 import javafx.application.Application;
@@ -20,6 +21,7 @@ import javafx.stage.Stage;
 import model.Category;
 import model.Role;
 import model.TeamMember;
+import model.TeamJoinRequest;
 import model.User;
 import security.PasswordHasher;
 import static model.Role.*;
@@ -48,6 +50,7 @@ public class PortalApp extends Application {
     final IdeaMemberDAO ideaMemberDAO=new IdeaMemberDAO();
     final ReviewDAO reviewDAO=new ReviewDAO();
     final StatusHistoryDAO statusHistoryDAO=new StatusHistoryDAO();
+    final TeamJoinRequestDAO teamJoinRequestDAO=new TeamJoinRequestDAO();
     final UserDAO userDAO=new UserDAO();
     final Map<Idea,Integer> persistedIdeaIds=new IdentityHashMap<>();
     Person user;
@@ -818,11 +821,15 @@ public class PortalApp extends Application {
         boolean persistedView=Set.of(MY,TEAMS,BROWSE,QUEUE,ALL,ASSIGNED).contains(page);
         List<Idea> sourceIdeas;
         List<String> categoryOptions;
+        Map<Integer,TeamJoinRequest.Status> joinRequestStatuses;
         try {
             sourceIdeas=persistedView ? loadPersistedIdeas(page) : select(page);
             categoryOptions=persistedView
                     ? categoryDAO.getAllCategories().stream().map(Category::getCategoryName).toList()
                     : db.categories;
+            joinRequestStatuses=user.role==STUDENT
+                    ? teamJoinRequestDAO.findStatusesByUserId(currentUserId)
+                    : Map.of();
         } catch(SQLException e) {
             var failure=error();
             failure.setText("Could not load ideas: "+e.getMessage());
@@ -860,7 +867,15 @@ public class PortalApp extends Application {
             for(Idea i:items){
                 var actions=row(12,grow(small(i.category+"   •   "+i.author+"   •   "+i.team.size()+" "+(i.team.size()==1?"member":"members"))),
                     link(user.role==ADMIN && i.open()?"Review idea":"View idea",()->detail(i)));
-                if(user.role==STUDENT && !i.team.contains(user)) actions.getChildren().add(primary("Join team",()->join(i)));
+                if(user.role==STUDENT && !i.team.contains(user)) {
+                    Integer ideaId=persistedIdeaIds.get(i);
+                    TeamJoinRequest.Status requestStatus=ideaId==null?null:joinRequestStatuses.get(ideaId);
+                    if(requestStatus==TeamJoinRequest.Status.PENDING) {
+                        actions.getChildren().add(small("Request pending"));
+                    } else {
+                        actions.getChildren().add(primary("Request to join",()->join(i)));
+                    }
+                }
                 var text=label(i.description.replace('\n',' '),14,MUTED,false);
                 text.setMinWidth(0);
                 var item=panel(row(13,symbol(i),grow(wrappedTitle(i.title)),badge(i.status)),text,actions);
@@ -899,7 +914,7 @@ public class PortalApp extends Application {
         cancel.requestFocus();
     }
     void join(Idea i) {
-        dialog("Join this team?","You’ll become a member of “"+i.title+"” and see its updates in My Teams.","Join team",false,null,()->{
+        dialog("Request to join?","The creator of “"+i.title+"” must approve your request before you join the team.","Request to join",false,null,()->{
             try {
                 Integer ideaId=persistedIdeaIds.get(i);
                 if(ideaId==null) {
@@ -908,19 +923,29 @@ public class PortalApp extends Application {
                 if(currentUserId<=0) {
                     throw new SQLException("The signed-in user ID is unavailable.");
                 }
-                boolean alreadyJoined=ideaMemberDAO.findByIdeaId(ideaId).stream()
-                        .anyMatch(member->member.getUserId()==currentUserId);
-                if(!alreadyJoined && !ideaMemberDAO.saveMember(
-                        new TeamMember(ideaId,currentUserId,"CONTRIBUTOR"))) {
-                    throw new SQLException("The team membership could not be saved.");
+                if(!teamJoinRequestDAO.requestToJoin(ideaId,currentUserId)) {
+                    throw new SQLException("The request could not be saved. You may already be a member or have a pending request.");
                 }
-                if(!i.team.contains(user)) db.join(user,i);
-                go(TEAMS);
-                toast(alreadyJoined?"You are already on this team":"Team joined");
+                render();
+                toast("Join request sent to the idea creator");
             } catch(SQLException | IllegalArgumentException e) {
                 detailError(i,"Could not join this team: "+e.getMessage());
             }
         });
+    }
+    private void decideJoinRequest(Idea idea,TeamJoinRequest request,boolean approve) {
+        try {
+            boolean changed=approve
+                    ? teamJoinRequestDAO.approve(request.getIdeaId(),request.getUserId(),currentUserId)
+                    : teamJoinRequestDAO.reject(request.getIdeaId(),request.getUserId(),currentUserId);
+            if(!changed) {
+                throw new SQLException("The request is no longer pending or this account is not the idea creator.");
+            }
+            render();
+            toast(approve?"Student added to the team":"Join request declined");
+        } catch(SQLException e) {
+            detailError(idea,"Could not update the join request: "+e.getMessage());
+        }
     }
     private void detailError(Idea idea,String message) {
         detail(idea);
@@ -932,7 +957,23 @@ public class PortalApp extends Application {
         if(!i.canRead(user)) throw new IllegalArgumentException();
         shell(user.role==ADMIN?"Idea Review":"Idea Details");
         var top=row(14,button("Back to "+page,"link","back",this::render),space());
-        if(user.role==STUDENT && !i.team.contains(user)) top.getChildren().add(primary("Join team",()->join(i)));
+        Integer detailIdeaId=persistedIdeaIds.get(i);
+        if(user.role==STUDENT && !i.team.contains(user)) {
+            try {
+                TeamJoinRequest.Status requestStatus=detailIdeaId==null
+                        ? null
+                        : teamJoinRequestDAO.findStatus(detailIdeaId,currentUserId).orElse(null);
+                if(requestStatus==TeamJoinRequest.Status.PENDING) {
+                    top.getChildren().add(small("Request pending"));
+                } else {
+                    top.getChildren().add(primary("Request to join",()->join(i)));
+                }
+            } catch(SQLException e) {
+                var failure=error();
+                failure.setText("Could not check your join request: "+e.getMessage());
+                top.getChildren().add(failure);
+            }
+        }
         var description=panel(row(14,symbol(i),grow(wrappedTitle(i.title)),badge(i.status)),
             body(i.category+"   •   Submitted by "+i.author+"   •   "+date(i.history.get(0).time())),line(),body(i.description));
         var left=col(20,description);
@@ -944,6 +985,29 @@ public class PortalApp extends Application {
         }
         var team=panel(title("Team Members ("+i.team.size()+")"));
         for(Person p:i.team) team.getChildren().add(row(10,avatar(p,32),grow(label(p.name,14,INK,true)),small(i.author==p?"Submitter":"Member")));
+        if(i.author.email.equalsIgnoreCase(user.email)) {
+            try {
+                if(detailIdeaId==null) throw new SQLException("The idea could not be identified.");
+                List<TeamJoinRequest> requests=teamJoinRequestDAO.findPendingByIdeaId(detailIdeaId);
+                if(!requests.isEmpty()) {
+                    var pending=panel(title("Join Requests ("+requests.size()+")"));
+                    for(TeamJoinRequest request:requests) {
+                        var actions=row(8,
+                                primary("Approve request",()->decideJoinRequest(i,request,true)),
+                                button("Decline","link","",()->decideJoinRequest(i,request,false)));
+                        pending.getChildren().addAll(
+                                row(10,avatar(new Person(request.getFullName(),request.getEmail(),"",STUDENT),32),
+                                        grow(col(3,label(request.getFullName(),14,INK,true),small(request.getEmail())))),
+                                actions);
+                    }
+                    left.getChildren().add(pending);
+                }
+            } catch(SQLException e) {
+                var failure=error();
+                failure.setText("Could not load team join requests: "+e.getMessage());
+                left.getChildren().add(panel(failure));
+            }
+        }
         var right=width(col(20,history,team),355);
         right.setAlignment(Pos.TOP_LEFT);
         if(user.role==ADMIN) {

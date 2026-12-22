@@ -336,25 +336,57 @@ public class PrototypeCheck {
         search.setText("tutoring");
         find(ComboBox.class).get(0).getSelectionModel().select("Education");
         find(ComboBox.class).get(1).getSelectionModel().select(1);
-        fire("Join team");
+        fire("Request to join");
         snap("join");
         fire("Cancel");
         check(!app.db.ideas.get(0).team.contains(app.user));
-        fire("Join team");
-        fire("Join team");
-        check(app.db.ideas.get(0).team.contains(app.user));
+        fire("Request to join");
+        fire("Request to join");
+        check(!app.db.ideas.get(0).team.contains(app.user));
+        Workspace.Idea requestedIdea=app.db.ideas.stream()
+                .filter(idea->idea.title.equals("Peer Tutoring Network"))
+                .findFirst().orElseThrow();
+        int requesterId=app.currentUserId;
         try {
             int ideaId=new IdeaDAO().findAll().stream()
                     .filter(idea->idea.getTitle().equals("Peer Tutoring Network"))
                     .findFirst().orElseThrow().getIdeaId();
             check(new IdeaMemberDAO().findByIdeaId(ideaId).stream()
-                    .anyMatch(member->member.getUserId()==app.currentUserId));
+                    .noneMatch(member->member.getUserId()==requesterId));
+            dao.TeamJoinRequestDAO requests=new dao.TeamJoinRequestDAO();
+            check(requests.findStatus(ideaId,requesterId)
+                    .orElseThrow()==model.TeamJoinRequest.Status.PENDING);
+            int otherStudentId=new UserDAO().findByEmail(app.db.abel.email)
+                    .orElseThrow().getUserId();
+            check(!requests.approve(ideaId,requesterId,otherStudentId));
+            check(requests.findStatus(ideaId,requesterId)
+                    .orElseThrow()==model.TeamJoinRequest.Status.PENDING);
         } catch(Exception e) {
-            throw new RuntimeException("Unable to verify persisted team membership",e);
+            throw new RuntimeException("Unable to verify the pending team request",e);
         }
+        fire("Sign out");
+        login(requestedIdea.author);
+        app.detail(requestedIdea);
+        fire("Approve request");
+        try {
+            int ideaId=new IdeaDAO().findAll().stream()
+                    .filter(idea->idea.getTitle().equals("Peer Tutoring Network"))
+                    .findFirst().orElseThrow().getIdeaId();
+            check(new IdeaMemberDAO().findByIdeaId(ideaId).stream()
+                    .anyMatch(member->member.getUserId()==requesterId));
+            check(new dao.TeamJoinRequestDAO().findStatus(ideaId,requesterId)
+                    .orElseThrow()==model.TeamJoinRequest.Status.APPROVED);
+        } catch(Exception e) {
+            throw new RuntimeException("The idea creator could not approve the team request",e);
+        }
+        fire("Sign out");
+        login(app.db.student);
+        app.go(TEAMS);
+        check(app.db.ideas.stream().anyMatch(idea->idea.title.equals("Peer Tutoring Network")
+                && idea.team.contains(app.user)));
         later(()->{
             snap("my-teams");
-            check(find(Button.class).stream().noneMatch(b->"Join team".equals(b.getText())));
+            check(find(Button.class).stream().noneMatch(b->"Request to join".equals(b.getText())));
             fire(MY);
             later(PrototypeCheck::submit);
         });
