@@ -30,6 +30,7 @@ public class PrototypeCheck {
     static PortalApp app;
     static Workspace.Idea submitted;
     static int submittedId;
+    static String rejectedTitle;
     static Path databaseFile;
     static final String TEST_PASSWORD="portal-test";
     static void check(boolean value) {
@@ -198,6 +199,55 @@ public class PrototypeCheck {
             check(new UserDAO().findByEmail(tigist.email).orElseThrow().getRole()==model.Role.HELPER);
         } catch(Exception e) {
             throw new RuntimeException("Unable to restore the fixture helper role",e);
+        }
+    }
+    static void restartPersistenceCheck() {
+        app.stage.close();
+        app=new PortalApp();
+        app.start(new Stage());
+
+        login(app.db.student);
+        app.go(MY);
+        Workspace.Idea reviewed=app.db.ideas.stream()
+                .filter(idea->idea.title.equals("Accessible Campus Map"))
+                .findFirst().orElseThrow();
+        check(reviewed.status==APPROVED);
+        check(reviewed.history.size()==3);
+        check(reviewed.feedback.size()==1
+                && reviewed.feedback.get(0).text().contains("accessible entrances"));
+        app.go(TEAMS);
+        Workspace.Idea joined=app.db.ideas.stream()
+                .filter(idea->idea.title.equals("Peer Tutoring Network"))
+                .findFirst().orElseThrow();
+        check(joined.team.contains(app.user));
+
+        fire("Sign out");
+        Workspace.Person helper=app.db.helper;
+        login(helper);
+        app.go(ASSIGNED);
+        check(app.db.ideas.stream().anyMatch(idea->idea.title.equals("Accessible Campus Map")
+                && idea.helper==app.user));
+
+        fire("Sign out");
+        Workspace.Person tigist=app.db.people.stream()
+                .filter(person->person.name.equals("Tigist Girma"))
+                .findFirst().orElseThrow();
+        login(tigist);
+        check(app.user.role==model.Role.HELPER);
+
+        fire("Sign out");
+        login(app.db.admin);
+        app.go(ALL);
+        Workspace.Idea rejected=app.db.ideas.stream()
+                .filter(idea->idea.title.equals(rejectedTitle))
+                .findFirst().orElseThrow();
+        check(rejected.status==REJECTED);
+        check(rejected.feedback.get(0).text().contains("revised pilot timeline"));
+        try {
+            check(new CategoryDAO().findByName("Portal QA Category Updated").isPresent());
+            check(new UserDAO().findByEmail(tigist.email).orElseThrow().getRole()==model.Role.HELPER);
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify category and role persistence after restart",e);
         }
     }
     static void snap(String name) {
@@ -406,6 +456,7 @@ public class PrototypeCheck {
         fire("Sign out");
         login(app.db.admin);
         var rejected=app.db.ideas.get(2);
+        rejectedTitle=rejected.title;
         app.detail(rejected);
         find(TextArea.class).get(0).setText("The proposal needs a sensor budget before we can fund a pilot.");
         fire("Reject");
@@ -453,6 +504,7 @@ public class PrototypeCheck {
         find(PasswordField.class).get(0).setText("sample-password");
         fire("Sign in");
         check(app.user.role==model.Role.STUDENT);
+        restartPersistenceCheck();
         guide();
         System.out.println("Prototype checks passed");
         Platform.exit();

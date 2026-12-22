@@ -17,8 +17,9 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - The standalone JavaFX prototype checks passed for team joining and helper assignment.
 - Review workflow and DAO transaction checks passed.
 - Category and user-role UI and DAO checks passed.
+- Full role-workflow checks passed after reopening a fresh application instance, including team membership, helper assignments, reviews, feedback, categories, and roles.
 
-Latest committed code work: commit `0e11184` (EbiseSoboka). Naolejigu's category and user-role persistence work is complete locally and uncommitted.
+Latest pushed feature code: commit `affe027` (naolejigu). Barke-D completed restart-level integration QA and added an automated regression check.
 
 History cleanup: Ebise's team-membership commit is now `e1adaea`, with Ebise retained as author and committer and the Copilot co-author trailer removed. The remaining `fix/compact-portal-layout` branch was also rewritten and force-pushed from `cd74ec7` to `123fa8a`; nine affected commits were rewritten, with no additional signed commits. The branch trees are unchanged.
 
@@ -30,12 +31,12 @@ No remote branch head contains the old target now. GitHub's read-only `refs/pull
 |---|---|---|---|
 | **MulugetaDejene** | Original implementation of team membership and helper-assignment persistence (commit `589ebb3`). | Membership and helper assignments remain after restart. | Completed; ownership transferred to Barke-D. |
 | **EbiseSoboka** | Persist admin review decisions, feedback/comments, and status history; show them in idea details. | Review state and feedback survive restart and display for the right users. | Implemented and committed as `0e11184`; UI and DAO checks passed. |
-| **naolejigu** | Persist admin category changes and user-role changes; update DAOs and management screens. | Changes remain after restart and are reflected at sign-in. | Implemented; UI and DAO checks passed; uncommitted. |
-| **Barke-D** | Take ownership of team membership/helper persistence; coordinate integration, test the complete role workflows, fix cross-feature issues, and update project documentation. | The student → admin/helper → student flow works using saved data. | Assigned; persistence implementation exists, end-to-end QA remains. |
+| **naolejigu** | Persist admin category changes and user-role changes; update DAOs and management screens. | Changes remain after restart and are reflected at sign-in. | Implemented and pushed as `affe027`; UI and DAO checks passed. |
+| **Barke-D** | Take ownership of team membership/helper persistence; coordinate integration, test the complete role workflows, fix cross-feature issues, and update project documentation. | The student → admin/helper → student flow works using saved data. | Restart-level integration QA passed; regression check added. |
 
 ## Remaining gaps
 
-- Full role-workflow testing and integration QA remain for Barke-D.
+- No known implementation gaps; an interactive smoke test against the normal local database remains.
 
 ## Git and update conventions
 
