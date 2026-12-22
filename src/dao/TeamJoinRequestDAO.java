@@ -46,40 +46,6 @@ public class TeamJoinRequestDAO {
         }
     }
 
-    public boolean inviteByAssignedHelper(int ideaId, int studentId, int helperId)
-            throws SQLException {
-        if (ideaId <= 0 || studentId <= 0 || helperId <= 0 || studentId == helperId) {
-            return false;
-        }
-
-        String sql = """
-                INSERT INTO team_join_requests (idea_id, user_id, status)
-                SELECT i.idea_id, s.user_id, 'PENDING'
-                FROM ideas i
-                JOIN users h ON h.user_id = i.helper_id AND h.role = 'HELPER'
-                JOIN users s ON s.user_id = ? AND s.role = 'STUDENT'
-                WHERE i.idea_id = ?
-                  AND i.helper_id = ?
-                  AND i.submitted_by_user_id <> s.user_id
-                  AND NOT EXISTS (
-                      SELECT 1 FROM idea_members m
-                      WHERE m.idea_id = i.idea_id AND m.user_id = s.user_id
-                  )
-                ON CONFLICT (idea_id, user_id) DO UPDATE SET
-                    status = 'PENDING',
-                    requested_at = CURRENT_TIMESTAMP,
-                    decided_at = NULL
-                WHERE team_join_requests.status IN ('REJECTED', 'APPROVED')
-                """;
-        try (Connection connection = DatabaseConnection.connect();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setInt(1, studentId);
-            statement.setInt(2, ideaId);
-            statement.setInt(3, helperId);
-            return statement.executeUpdate() == 1;
-        }
-    }
-
     public Optional<TeamJoinRequest.Status> findStatus(int ideaId, int userId) throws SQLException {
         if (ideaId <= 0 || userId <= 0) {
             throw new IllegalArgumentException("Idea and user IDs must be positive.");
@@ -114,26 +80,6 @@ public class TeamJoinRequestDAO {
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {
                     statuses.put(rows.getInt("idea_id"),
-                            TeamJoinRequest.Status.valueOf(rows.getString("status")));
-                }
-            }
-        }
-        return statuses;
-    }
-
-    public Map<Integer, TeamJoinRequest.Status> findStatusesByIdeaId(int ideaId) throws SQLException {
-        if (ideaId <= 0) {
-            throw new IllegalArgumentException("Idea ID must be positive.");
-        }
-
-        String sql = "SELECT user_id, status FROM team_join_requests WHERE idea_id = ?";
-        Map<Integer, TeamJoinRequest.Status> statuses = new HashMap<>();
-        try (Connection connection = DatabaseConnection.connect();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setInt(1, ideaId);
-            try (ResultSet rows = statement.executeQuery()) {
-                while (rows.next()) {
-                    statuses.put(rows.getInt("user_id"),
                             TeamJoinRequest.Status.valueOf(rows.getString("status")));
                 }
             }

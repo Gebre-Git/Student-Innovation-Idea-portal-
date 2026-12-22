@@ -35,6 +35,10 @@ public class TeamManagementDAOCheck {
                     INSERT INTO idea_members (idea_id, user_id, team_role)
                     VALUES (1, 1, 'LEAD'), (1, 3, 'CONTRIBUTOR')
                     """);
+            statement.executeUpdate("""
+                    INSERT INTO team_join_requests (idea_id, user_id, status)
+                    VALUES (1, 4, 'PENDING')
+                    """);
         }
     }
 
@@ -46,22 +50,22 @@ public class TeamManagementDAOCheck {
         try {
             DatabaseConnection.initialize();
             seed();
-            TeamJoinRequestDAO requests = new TeamJoinRequestDAO();
             IdeaMemberDAO members = new IdeaMemberDAO();
 
-            check(requests.inviteByAssignedHelper(1, 4, 2));
-            check(!requests.inviteByAssignedHelper(1, 4, 5));
-            check(!requests.inviteByAssignedHelper(1, 5, 2));
-            check(members.findByIdeaId(1).stream().noneMatch(member -> member.getUserId() == 4));
-            check(requests.findStatus(1, 4).orElseThrow() == TeamJoinRequest.Status.PENDING);
+            check(members.addMemberByAssignedHelper(1, 4, 2));
+            check(!members.addMemberByAssignedHelper(1, 4, 5));
+            check(!members.addMemberByAssignedHelper(1, 5, 2));
+            check(!members.addMemberByAssignedHelper(1, 1, 2));
+            check(!members.addMemberByAssignedHelper(1, 3, 2));
+            check(members.findByIdeaId(1).stream().anyMatch(member -> member.getUserId() == 4));
+            check(new TeamJoinRequestDAO().findStatus(1, 4)
+                    .orElseThrow() == TeamJoinRequest.Status.APPROVED);
 
             check(!members.removeMemberByAssignedHelper(1, 3, 5));
             check(!members.removeMemberByAssignedHelper(1, 1, 2));
             check(members.removeMemberByAssignedHelper(1, 3, 2));
             check(members.findByIdeaId(1).stream().noneMatch(member -> member.getUserId() == 3));
 
-            check(requests.approve(1, 4, 1));
-            check(members.findByIdeaId(1).stream().anyMatch(member -> member.getUserId() == 4));
             check(members.removeMemberByAssignedHelper(1, 4, 2));
             check(members.findByIdeaId(1).stream().noneMatch(member -> member.getUserId() == 4));
 

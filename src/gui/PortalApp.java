@@ -950,47 +950,44 @@ public class PortalApp extends Application {
             detailError(idea,"Could not update the join request: "+e.getMessage());
         }
     }
-    private void inviteStudent(Idea idea) {
+    private void addStudentToTeam(Idea idea) {
         Integer ideaId=persistedIdeaIds.get(idea);
         if(ideaId==null || currentUserId<=0) {
             detailError(idea,"The idea or signed-in helper could not be identified.");
             return;
         }
         try {
-            Map<Integer,TeamJoinRequest.Status> requestStatuses=
-                    teamJoinRequestDAO.findStatusesByIdeaId(ideaId);
             List<Person> candidates=userDAO.findByRole(STUDENT).stream()
                     .filter(account->!idea.author.email.equalsIgnoreCase(account.getEmail()))
                     .filter(account->idea.team.stream().noneMatch(
                             member->member.email.equalsIgnoreCase(account.getEmail())))
-                    .filter(account->requestStatuses.get(account.getUserId())
-                            !=TeamJoinRequest.Status.PENDING)
                     .map(this::personForUser)
                     .toList();
             if(candidates.isEmpty()) {
-                detailError(idea,"There are no eligible students to invite.");
+                detailError(idea,"There are no eligible students to add.");
                 return;
             }
 
             var student=combo(candidates,null);
             student.setPromptText("Select a student");
-            dialog("Invite a student",
-                    "The idea creator must approve this invitation before the student joins.",
-                    "Send invite",false,field("Student",student),()->{
+            dialog("Add a student to the team",
+                    "This student will be added immediately to this assigned idea’s team.",
+                    "Add to team",false,field("Student",student),()->{
                         try {
-                            Person invitee=student.getValue();
-                            if(invitee==null) {
-                                throw new SQLException("Select a student to invite.");
+                            Person selectedStudent=student.getValue();
+                            if(selectedStudent==null) {
+                                throw new SQLException("Select a student to add.");
                             }
-                            var account=userDAO.findByEmail(invitee.email);
-                            if(account.isEmpty() || !teamJoinRequestDAO.inviteByAssignedHelper(
+                            var account=userDAO.findByEmail(selectedStudent.email);
+                            if(account.isEmpty() || !ideaMemberDAO.addMemberByAssignedHelper(
                                     ideaId,account.get().getUserId(),currentUserId)) {
-                                throw new SQLException("The invitation could not be saved. Reload the team and try again.");
+                                throw new SQLException("The student could not be added. Confirm you are assigned to this idea and reload the team.");
                             }
-                            render();
-                            toast("Invitation sent for creator approval");
+                            idea.team.add(selectedStudent);
+                            detail(idea);
+                            toast("Student added to the team");
                         } catch(SQLException e) {
-                            detailError(idea,"Could not invite student: "+e.getMessage());
+                            detailError(idea,"Could not add student: "+e.getMessage());
                         }
                     });
         } catch(SQLException e) {
@@ -1110,7 +1107,7 @@ public class PortalApp extends Application {
         boolean canManageTeam=user.role==HELPER && i.helper!=null
                 && i.helper.email.equalsIgnoreCase(user.email);
         var team=panel(row(10,title("Team Members ("+i.team.size()+")"),space(),
-                canManageTeam?primary("Invite student",()->inviteStudent(i)):new Region()));
+                canManageTeam?primary("Add student",()->addStudentToTeam(i)):new Region()));
         for(Person p:i.team) {
             var memberRow=row(10,avatar(p,32),grow(label(p.name,14,INK,true)),
                     small(i.author.email.equalsIgnoreCase(p.email)?"Submitter":"Member"));

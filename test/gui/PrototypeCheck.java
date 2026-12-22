@@ -215,6 +215,10 @@ public class PrototypeCheck {
         check(reviewed.history.size()==3);
         check(reviewed.feedback.size()==1
                 && reviewed.feedback.get(0).text().contains("accessible entrances"));
+        Workspace.Idea helperManaged=app.db.ideas.stream()
+                .filter(idea->idea.title.equals("Accessible Campus Map"))
+                .findFirst().orElseThrow();
+        check(helperManaged.team.stream().anyMatch(member->member.email.equals(app.db.abel.email)));
         app.go(TEAMS);
         Workspace.Idea joined=app.db.ideas.stream()
                 .filter(idea->idea.title.equals("Peer Tutoring Network"))
@@ -476,6 +480,28 @@ public class PrototypeCheck {
         snap("helper-dashboard");
         check(find(Button.class).stream().anyMatch(b->"View idea".equals(b.getText())));
         fire("View idea");
+        fire("Add student");
+        ComboBox<?> studentPicker=find(ComboBox.class).get(0);
+        int abelIndex=-1;
+        for(int index=0;index<studentPicker.getItems().size();index++) {
+            Object option=studentPicker.getItems().get(index);
+            if(option instanceof Workspace.Person person
+                    && person.email.equals(app.db.abel.email)) {
+                abelIndex=index;
+                break;
+            }
+        }
+        check(abelIndex>=0);
+        studentPicker.getSelectionModel().select(abelIndex);
+        fire("Add to team");
+        check(submitted.team.stream().anyMatch(member->member.email.equals(app.db.abel.email)));
+        try {
+            int abelId=new UserDAO().findByEmail(app.db.abel.email).orElseThrow().getUserId();
+            check(new IdeaMemberDAO().findByIdeaId(submittedId).stream()
+                    .anyMatch(member->member.getUserId()==abelId));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify helper-added team member",e);
+        }
         check(find(TextArea.class).stream().anyMatch(area->
                 area.getPromptText().startsWith("Write an update or question")));
         String helperUpdate="I can help review the prototype this week.";

@@ -76,6 +76,55 @@ public class IdeaMemberDAO {
         }
     }
 
+    public boolean addMemberByAssignedHelper(int ideaId, int studentId, int helperId)
+            throws SQLException {
+        if (ideaId <= 0 || studentId <= 0 || helperId <= 0 || studentId == helperId) {
+            return false;
+        }
+
+        String addMember = """
+                INSERT INTO idea_members (idea_id, user_id, team_role)
+                SELECT i.idea_id, s.user_id, 'CONTRIBUTOR'
+                FROM ideas i
+                JOIN users h ON h.user_id = i.helper_id AND h.role = 'HELPER'
+                JOIN users s ON s.user_id = ? AND s.role = 'STUDENT'
+                WHERE i.idea_id = ?
+                  AND i.helper_id = ?
+                  AND i.submitted_by_user_id <> s.user_id
+                  AND NOT EXISTS (
+                      SELECT 1 FROM idea_members m
+                      WHERE m.idea_id = i.idea_id AND m.user_id = s.user_id
+                  )
+                """;
+        String resolvePendingRequest = """
+                UPDATE team_join_requests
+                SET status = 'APPROVED', decided_at = CURRENT_TIMESTAMP
+                WHERE idea_id = ? AND user_id = ? AND status = 'PENDING'
+                """;
+        try (Connection connection = DatabaseConnection.connect()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement add = connection.prepareStatement(addMember);
+                 PreparedStatement resolve = connection.prepareStatement(resolvePendingRequest)) {
+                add.setInt(1, studentId);
+                add.setInt(2, ideaId);
+                add.setInt(3, helperId);
+                if (add.executeUpdate() != 1) {
+                    connection.rollback();
+                    return false;
+                }
+
+                resolve.setInt(1, ideaId);
+                resolve.setInt(2, studentId);
+                resolve.executeUpdate();
+                connection.commit();
+                return true;
+            } catch (SQLException e) {
+                connection.rollback();
+                throw e;
+            }
+        }
+    }
+
     public boolean removeMemberByAssignedHelper(int ideaId, int userId, int helperId)
             throws SQLException {
         if (ideaId <= 0 || userId <= 0 || helperId <= 0) {
