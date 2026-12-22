@@ -7,16 +7,22 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 public class IdeaDAO {
     public boolean saveIdea(Idea idea) throws SQLException {
+        return saveIdeaAndReturnId(idea).isPresent();
+    }
+
+    public OptionalInt saveIdeaAndReturnId(Idea idea) throws SQLException {
         if (idea == null || !idea.isValid() || idea.getIdeaId() != 0) {
-            return false;
+            return OptionalInt.empty();
         }
 
         String sql = """
@@ -35,7 +41,13 @@ public class IdeaDAO {
             setNullableInteger(statement, 5, idea.getHelperId());
             setNullableInteger(statement, 6, idea.getReviewedByAdminId());
             statement.setString(7, idea.getStatus());
-            return statement.executeUpdate() == 1;
+            if (statement.executeUpdate() != 1) {
+                return OptionalInt.empty();
+            }
+            try (Statement query = connection.createStatement();
+                 ResultSet row = query.executeQuery("SELECT last_insert_rowid()")) {
+                return row.next() ? OptionalInt.of(row.getInt(1)) : OptionalInt.empty();
+            }
         }
     }
 
@@ -118,6 +130,24 @@ public class IdeaDAO {
             statement.setString(2, idea.getDescription());
             statement.setInt(3, idea.getCategoryId());
             statement.setInt(4, idea.getIdeaId());
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    public boolean updateHelperId(int ideaId, int helperId) throws SQLException {
+        if (ideaId <= 0 || helperId <= 0) {
+            return false;
+        }
+
+        String sql = """
+                UPDATE ideas
+                SET helper_id = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE idea_id = ?
+                """;
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, helperId);
+            statement.setInt(2, ideaId);
             return statement.executeUpdate() == 1;
         }
     }

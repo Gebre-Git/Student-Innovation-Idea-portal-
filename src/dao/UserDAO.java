@@ -9,6 +9,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 public class UserDAO {
@@ -89,5 +91,36 @@ public class UserDAO {
                 ));
             }
         }
+    }
+
+    public List<User> findByRole(Role role) throws SQLException {
+        if (role == null) {
+            throw new IllegalArgumentException("Role must not be null.");
+        }
+
+        String sql = """
+                SELECT user_id, full_name, email, password_hash, role, created_at
+                FROM users
+                WHERE role = ?
+                ORDER BY full_name COLLATE NOCASE, user_id
+                """;
+        List<User> users = new ArrayList<>();
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, role.name());
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    users.add(new User(
+                            rows.getInt("user_id"),
+                            rows.getString("full_name"),
+                            rows.getString("email"),
+                            rows.getString("password_hash"),
+                            Role.valueOf(rows.getString("role")),
+                            LocalDateTime.parse(rows.getString("created_at").replace(' ', 'T'))
+                    ));
+                }
+            }
+        }
+        return users;
     }
 }

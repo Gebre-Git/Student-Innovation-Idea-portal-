@@ -2,6 +2,7 @@ package gui;
 
 import dao.CategoryDAO;
 import dao.IdeaDAO;
+import dao.IdeaMemberDAO;
 import dao.UserDAO;
 import database.DatabaseConnection;
 import javafx.application.Application;
@@ -15,6 +16,7 @@ import javafx.scene.layout.*;
 import javafx.stage.Stage;
 import model.Category;
 import model.Role;
+import model.TeamMember;
 import model.User;
 import security.PasswordHasher;
 import static model.Role.*;
@@ -38,7 +40,9 @@ public class PortalApp extends Application {
     final Workspace db=new Workspace();
     final CategoryDAO categoryDAO=new CategoryDAO();
     final IdeaDAO ideaDAO=new IdeaDAO();
+    final IdeaMemberDAO ideaMemberDAO=new IdeaMemberDAO();
     final UserDAO userDAO=new UserDAO();
+    final Map<Idea,Integer> persistedIdeaIds=new IdentityHashMap<>();
     Person user;
     int currentUserId;
     String page=DASH, keyword="", category="All categories", status="All statuses";
@@ -300,7 +304,7 @@ public class PortalApp extends Application {
         }).toList();
     }
     private List<Idea> loadPersistedIdeas(String view) throws SQLException {
-        if(view.equals(MY) && currentUserId<=0) {
+        if((view.equals(MY) || view.equals(TEAMS) || view.equals(ASSIGNED)) && currentUserId<=0) {
             throw new SQLException("The signed-in user ID is unavailable.");
         }
 
@@ -352,10 +356,22 @@ public class PortalApp extends Application {
             preview.helper=record.getHelperId()==null
                     ? null
                     : personForId(record.getHelperId(),peopleById);
+            preview.team.clear();
+            preview.team.add(author);
+            for(TeamMember member:ideaMemberDAO.findByIdeaId(record.getIdeaId())) {
+                preview.team.add(personForId(member.getUserId(),peopleById));
+            }
             usedPreviews.add(preview);
+            persistedIdeaIds.put(preview,record.getIdeaId());
             ideas.add(preview);
         }
-        return ideas;
+        return ideas.stream().filter(idea->switch(view) {
+            case MY -> idea.author==user;
+            case TEAMS -> idea.team.contains(user) && idea.author!=user;
+            case ASSIGNED -> idea.helper==user;
+            case QUEUE -> idea.open();
+            default -> true;
+        }).toList();
     }
 
     private Person personForId(int userId,Map<Integer,Person> peopleById) throws SQLException {
@@ -380,6 +396,25 @@ public class PortalApp extends Application {
         }
         peopleById.put(userId,person);
         return person;
+    }
+
+    private List<Person> loadHelpers() throws SQLException {
+        List<Person> helpers=new ArrayList<>();
+        for(User account:userDAO.findByRole(HELPER)) {
+            Person helper=db.people.stream()
+                    .filter(candidate->candidate.email.equalsIgnoreCase(account.getEmail())
+                            && candidate.name.equals(account.getFullName()))
+                    .findFirst()
+                    .orElse(null);
+            if(helper==null) {
+                helper=new Person(account.getFullName(),account.getEmail(),"",account.getRole());
+                db.people.add(helper);
+            } else {
+                helper.role=account.getRole();
+            }
+            helpers.add(helper);
+        }
+        return helpers;
     }
 
     Button submitButton() { return button(SUBMIT,"primary","plus",()->go(SUBMIT)); }
@@ -422,8 +457,8 @@ public class PortalApp extends Application {
         box.setPadding(new Insets(18,0,18,0));
         return box;
     }
-    VBox summary(String name) {
-        var items=select(name);
+    VBox summary(String name) throws SQLException {
+        var items=loadPersistedIdeas(name);
         var v=panel(section(name,items.size()));
         v.setSpacing(0);
         v.setPadding(new Insets(19,22,12,22));
@@ -458,9 +493,25 @@ public class PortalApp extends Application {
         return v;
     }
     void dashboard() {
-        if(user.role!=STUDENT){ staff(); return; }
-        var ideas=summary(MY);
-        var teams=summary(TEAMS);
+        try {
+            if(user.role!=STUDENT){ staff(); return; }
+        } catch(SQLException e) {
+            var failure=error();
+            failure.setText("Could not load dashboard ideas: "+e.getMessage());
+            content.getChildren().add(panel(failure));
+            return;
+        }
+        VBox ideas;
+        VBox teams;
+        try {
+            ideas=summary(MY);
+            teams=summary(TEAMS);
+        } catch(SQLException e) {
+            var failure=error();
+            failure.setText("Could not load dashboard ideas: "+e.getMessage());
+            content.getChildren().add(panel(failure));
+            return;
+        }
         var cards=columns(ideas,teams,58,930);
         ideas.setAlignment(Pos.TOP_LEFT);
         teams.setAlignment(Pos.TOP_LEFT);
@@ -674,13 +725,15 @@ public class PortalApp extends Application {
                     String descriptionText=desc.getText().strip();
                     model.Idea idea=new model.Idea(titleText,descriptionText,
                             selectedCategory.get().getCategoryId(),currentUserId);
-                    if(!ideaDAO.saveIdea(idea)) {
+                    var savedIdeaId=ideaDAO.saveIdeaAndReturnId(idea);
+                    if(savedIdeaId.isEmpty()) {
                         err.setText("The idea could not be saved.");
                         return;
                     }
 
                     var preview=db.submit(user,titleText,descriptionText,
                             selectedCategory.get().getCategoryName());
+                    persistedIdeaIds.put(preview,savedIdeaId.getAsInt());
                     page=MY;
                     keyword=""; category="All categories"; status="All statuses";
                     detail(preview);
@@ -699,28 +752,30 @@ public class PortalApp extends Application {
         info.setMaxHeight(Region.USE_PREF_SIZE);
         content.getChildren().add(layout);
     }
-    void staff() {
+    void staff() throws SQLException {
         if(user.role==HELPER) {
+            var assigned=loadPersistedIdeas(ASSIGNED);
             content.getChildren().addAll(row(12,title("Assigned to you"),space(),link("View all",()->go(ASSIGNED))),
                 body("Open an idea to view its full description, team and review history."));
-            if(select(ASSIGNED).isEmpty()) content.getChildren().add(empty("No ideas assigned yet."));
-            for(Idea i:select(ASSIGNED)){
+            if(assigned.isEmpty()) content.getChildren().add(empty("No ideas assigned yet."));
+            for(Idea i:assigned){
                 var feedback=i.feedback.isEmpty()?"No admin feedback yet.":i.feedback.get(0).text();
                 content.getChildren().add(panel(row(12,symbol(i),grow(wrappedTitle(i.title)),badge(i.status),link("View idea",()->detail(i))),
                     line(),body("Team  •  "+members(i)),label("Latest admin feedback",14,INK,true),body(feedback)));
             }
             return;
         }
+        var allIdeas=loadPersistedIdeas(ALL);
         var counts=new TilePane(12,12);
         for(Status s:Status.values()){
-            var card=panel(badge(s),label(""+db.ideas.stream().filter(i->i.status==s).count(),30,INK,true));
+            var card=panel(badge(s),label(""+allIdeas.stream().filter(i->i.status==s).count(),30,INK,true));
             card.prefWidthProperty().bind(Bindings.when(counts.widthProperty().lessThan(790))
                 .then(counts.widthProperty().subtract(14).divide(2)).otherwise(counts.widthProperty().subtract(40).divide(4)));
             counts.getChildren().add(grow(card));
         }
         content.getChildren().add(counts);
         for(String view:List.of(QUEUE,ALL)){
-            var items=new ArrayList<>(select(view));
+            var items=new ArrayList<>(loadPersistedIdeas(view));
             if(view.equals(QUEUE)) Collections.reverse(items);
             var v=panel(row(10,title(view.equals(QUEUE)?QUEUE:"Recent Submissions"),small(view.equals(QUEUE)?"Oldest first":"Newest first"),space(),link("View all",()->go(view))));
             v.setSpacing(15);
@@ -732,7 +787,7 @@ public class PortalApp extends Application {
     }
     String members(Idea i) { return i.team.stream().map(p->p.name).collect(Collectors.joining(", ")); }
     void listing() {
-        boolean persistedView=page.equals(MY) || page.equals(BROWSE);
+        boolean persistedView=Set.of(MY,TEAMS,BROWSE,QUEUE,ALL,ASSIGNED).contains(page);
         List<Idea> sourceIdeas;
         List<String> categoryOptions;
         try {
@@ -817,10 +872,33 @@ public class PortalApp extends Application {
     }
     void join(Idea i) {
         dialog("Join this team?","You’ll become a member of “"+i.title+"” and see its updates in My Teams.","Join team",false,null,()->{
-            db.join(user,i);
-            go(TEAMS);
-            toast("Team joined");
+            try {
+                Integer ideaId=persistedIdeaIds.get(i);
+                if(ideaId==null) {
+                    throw new SQLException("The idea could not be identified. Reload it and try again.");
+                }
+                if(currentUserId<=0) {
+                    throw new SQLException("The signed-in user ID is unavailable.");
+                }
+                boolean alreadyJoined=ideaMemberDAO.findByIdeaId(ideaId).stream()
+                        .anyMatch(member->member.getUserId()==currentUserId);
+                if(!alreadyJoined && !ideaMemberDAO.saveMember(
+                        new TeamMember(ideaId,currentUserId,"CONTRIBUTOR"))) {
+                    throw new SQLException("The team membership could not be saved.");
+                }
+                if(!i.team.contains(user)) db.join(user,i);
+                go(TEAMS);
+                toast(alreadyJoined?"You are already on this team":"Team joined");
+            } catch(SQLException | IllegalArgumentException e) {
+                detailError(i,"Could not join this team: "+e.getMessage());
+            }
         });
+    }
+    private void detailError(Idea idea,String message) {
+        detail(idea);
+        var failure=error();
+        failure.setText(message);
+        content.getChildren().add(0,panel(failure));
     }
     void detail(Idea i) {
         if(!i.canRead(user)) throw new IllegalArgumentException();
@@ -841,13 +919,38 @@ public class PortalApp extends Application {
         var right=width(col(20,history,team),355);
         right.setAlignment(Pos.TOP_LEFT);
         if(user.role==ADMIN) {
-            var helpers=combo(db.people.stream().filter(p->p.role==HELPER).toList(),i.helper);
+            List<Person> helperOptions;
+            try {
+                helperOptions=loadHelpers();
+            } catch(SQLException e) {
+                var failure=error();
+                failure.setText("Could not load helper accounts: "+e.getMessage());
+                right.getChildren().add(panel(failure));
+                helperOptions=List.of();
+            }
+            var helpers=combo(helperOptions,i.helper);
             helpers.setPromptText("Select a helper");
             helpers.setMinWidth(90);
             var assign=primary("Assign",()->{
-                i.assign(user,helpers.getValue());
-                detail(i);
-                toast("Helper assigned");
+                try {
+                    Person helper=helpers.getValue();
+                    Integer ideaId=persistedIdeaIds.get(i);
+                    if(ideaId==null) {
+                        throw new SQLException("The idea could not be identified. Reload it and try again.");
+                    }
+                    var storedHelper=userDAO.findByEmail(helper.email);
+                    if(storedHelper.isEmpty() || storedHelper.get().getRole()!=HELPER) {
+                        throw new SQLException("The selected helper does not have a saved helper account.");
+                    }
+                    if(!ideaDAO.updateHelperId(ideaId,storedHelper.get().getUserId())) {
+                        throw new SQLException("The helper assignment could not be saved.");
+                    }
+                    i.assign(user,helper);
+                    detail(i);
+                    toast("Helper assigned");
+                } catch(SQLException | IllegalArgumentException e) {
+                    detailError(i,"Could not assign helper: "+e.getMessage());
+                }
             });
             assign.disableProperty().bind(helpers.valueProperty().isNull().or(helpers.valueProperty().isEqualTo(i.helper)));
             right.getChildren().add(0,panel(title("Assigned Helper"),row(8,grow(helpers),assign)));

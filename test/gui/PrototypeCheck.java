@@ -27,6 +27,7 @@ import static gui.Workspace.Status.*;
 public class PrototypeCheck {
     static PortalApp app;
     static Workspace.Idea submitted;
+    static int submittedId;
     static Path databaseFile;
     static final String TEST_PASSWORD="portal-test";
     static void check(boolean value) {
@@ -86,13 +87,22 @@ public class PrototypeCheck {
                 var updatedAt=preview.history.get(preview.history.size()-1).time();
                 var idea=new model.Idea(0,preview.title,preview.description,categoryId,authorId,
                         helperId,reviewerId,preview.status.name(),createdAt,updatedAt);
-                if(!ideas.saveIdea(idea)) throw new IllegalStateException("Unable to seed idea: "+preview.title);
+                int ideaId=ideas.saveIdeaAndReturnId(idea)
+                        .orElseThrow(()->new IllegalStateException("Unable to seed idea: "+preview.title));
+                IdeaMemberDAO members=new IdeaMemberDAO();
+                for(Workspace.Person member:preview.team) {
+                    int memberId=users.findByEmail(member.email).orElseThrow().getUserId();
+                    if(!members.saveMember(new TeamMember(ideaId,memberId,"CONTRIBUTOR"))) {
+                        throw new IllegalStateException("Unable to seed team member for idea: "+preview.title);
+                    }
+                }
             }
         } catch(Exception e) {
             throw new RuntimeException("Unable to seed prototype ideas",e);
         }
     }
     static void snap(String name) {
+        if(Boolean.getBoolean("portal.skipScreenshots")) return;
         // Allow width-dependent layouts to reflow before capturing the screen.
         app.stage.getScene().getRoot().applyCss();
         app.stage.getScene().getRoot().layout();
@@ -184,6 +194,15 @@ public class PrototypeCheck {
         fire("Join team");
         fire("Join team");
         check(app.db.ideas.get(0).team.contains(app.user));
+        try {
+            int ideaId=new IdeaDAO().findAll().stream()
+                    .filter(idea->idea.getTitle().equals("Peer Tutoring Network"))
+                    .findFirst().orElseThrow().getIdeaId();
+            check(new IdeaMemberDAO().findByIdeaId(ideaId).stream()
+                    .anyMatch(member->member.getUserId()==app.currentUserId));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify persisted team membership",e);
+        }
         later(()->{
             snap("my-teams");
             check(find(Button.class).stream().noneMatch(b->"Join team".equals(b.getText())));
@@ -204,8 +223,9 @@ public class PrototypeCheck {
         submitted=app.db.ideas.get(0);
         check(submitted.author==app.user && submitted.team.contains(app.user) && submitted.status==SUBMITTED);
         try {
-            check(new IdeaDAO().findBySubmitterId(app.currentUserId).stream()
-                    .anyMatch(idea->idea.getTitle().equals("Accessible Campus Map")));
+            submittedId=new IdeaDAO().findBySubmitterId(app.currentUserId).stream()
+                    .filter(idea->idea.getTitle().equals("Accessible Campus Map"))
+                    .findFirst().orElseThrow().getIdeaId();
         } catch(Exception e) {
             throw new RuntimeException("Unable to verify persisted idea",e);
         }
@@ -233,6 +253,12 @@ public class PrototypeCheck {
         helpers.getSelectionModel().selectFirst();
         fire("Assign");
         check(submitted.helper==app.db.helper);
+        try {
+            int helperId=new UserDAO().findByEmail(app.db.helper.email).orElseThrow().getUserId();
+            check(new IdeaDAO().findById(submittedId).orElseThrow().getHelperId()==helperId);
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify persisted helper assignment",e);
+        }
         fire("Start review");
         fire("Start review");
         check(submitted.status==UNDER_REVIEW);
@@ -252,6 +278,7 @@ public class PrototypeCheck {
         fire("Sign out");
         login(app.db.helper);
         snap("helper-dashboard");
+        check(find(Button.class).stream().anyMatch(b->"View idea".equals(b.getText())));
         fire("View idea");
         check(find(TextArea.class).isEmpty());
         check(find(Label.class).stream().anyMatch(l->submitted.feedback.get(0).text().equals(l.getText())));
