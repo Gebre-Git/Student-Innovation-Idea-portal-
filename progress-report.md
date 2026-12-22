@@ -18,10 +18,9 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 
 - Students request to join an idea team from Browse Ideas. They become members only after the idea creator approves; pending requests are saved in SQLite.
 - The idea creator can approve or decline pending requests. Only the creator can decide, and approval and membership are saved together.
-- Helpers may organize the student team only for ideas assigned to them: add or remove student members and coordinate the group.
+- Helpers may organize student teams only for ideas assigned to them: invite students (the creator must approve before they join), remove student members, and coordinate the group.
 - Helpers may not review or approve/reject ideas, assign helpers, or manage categories or account roles.
 - Admins assign helpers and retain review and account-management permissions. The super-admin can manage all account roles.
-- Helper-managed team roster controls are a planned feature; they are not implemented yet.
 
 ## Completed
 
@@ -34,6 +33,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - `barkoklord@gmail.com` is protected as the super-admin. The super-admin is always restored to the `ADMIN` role, can promote or demote other users, and cannot demote their own account. Normal registration still creates `STUDENT` accounts.
 - The standalone JavaFX prototype checks passed for team joining and helper assignment.
 - The prototype workflow regression check passed for student join requests, creator-only approval, membership persistence, and reloading the approved team after restarting the app.
+- Assigned helpers can invite students for creator approval and remove non-creator student members; DAO checks verify that other helpers cannot modify the team and the creator cannot be removed.
 - Review workflow and DAO transaction checks passed.
 - Category and user-role UI and DAO checks passed.
 - Full role-workflow checks passed after reopening a fresh application instance, including team membership, helper assignments, reviews, feedback, categories, and roles.
@@ -55,7 +55,6 @@ No remote branch head contains the old target now. GitHub's read-only `refs/pull
 
 ## Remaining gaps
 
-- Helper-managed team roster controls are not implemented; helpers cannot yet add or remove team members.
 - An interactive smoke test against the normal local database remains.
 
 ## Git and update conventions

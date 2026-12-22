@@ -76,6 +76,34 @@ public class IdeaMemberDAO {
         }
     }
 
+    public boolean removeMemberByAssignedHelper(int ideaId, int userId, int helperId)
+            throws SQLException {
+        if (ideaId <= 0 || userId <= 0 || helperId <= 0) {
+            return false;
+        }
+
+        String sql = """
+                DELETE FROM idea_members
+                WHERE idea_id = ? AND user_id = ?
+                  AND EXISTS (
+                      SELECT 1
+                      FROM ideas i
+                      JOIN users h ON h.user_id = i.helper_id AND h.role = 'HELPER'
+                      JOIN users m ON m.user_id = idea_members.user_id AND m.role = 'STUDENT'
+                      WHERE i.idea_id = idea_members.idea_id
+                        AND i.helper_id = ?
+                        AND i.submitted_by_user_id <> idea_members.user_id
+                  )
+                """;
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, ideaId);
+            statement.setInt(2, userId);
+            statement.setInt(3, helperId);
+            return statement.executeUpdate() == 1;
+        }
+    }
+
     private List<TeamMember> queryMembers(String sql, int id) throws SQLException {
         List<TeamMember> members = new ArrayList<>();
         try (Connection connection = DatabaseConnection.connect();

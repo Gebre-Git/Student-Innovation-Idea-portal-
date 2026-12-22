@@ -947,6 +947,73 @@ public class PortalApp extends Application {
             detailError(idea,"Could not update the join request: "+e.getMessage());
         }
     }
+    private void inviteStudent(Idea idea) {
+        Integer ideaId=persistedIdeaIds.get(idea);
+        if(ideaId==null || currentUserId<=0) {
+            detailError(idea,"The idea or signed-in helper could not be identified.");
+            return;
+        }
+        try {
+            Map<Integer,TeamJoinRequest.Status> requestStatuses=
+                    teamJoinRequestDAO.findStatusesByIdeaId(ideaId);
+            List<Person> candidates=userDAO.findByRole(STUDENT).stream()
+                    .filter(account->!idea.author.email.equalsIgnoreCase(account.getEmail()))
+                    .filter(account->idea.team.stream().noneMatch(
+                            member->member.email.equalsIgnoreCase(account.getEmail())))
+                    .filter(account->requestStatuses.get(account.getUserId())
+                            !=TeamJoinRequest.Status.PENDING)
+                    .map(this::personForUser)
+                    .toList();
+            if(candidates.isEmpty()) {
+                detailError(idea,"There are no eligible students to invite.");
+                return;
+            }
+
+            var student=combo(candidates,null);
+            student.setPromptText("Select a student");
+            dialog("Invite a student",
+                    "The idea creator must approve this invitation before the student joins.",
+                    "Send invite",false,field("Student",student),()->{
+                        try {
+                            Person invitee=student.getValue();
+                            if(invitee==null) {
+                                throw new SQLException("Select a student to invite.");
+                            }
+                            var account=userDAO.findByEmail(invitee.email);
+                            if(account.isEmpty() || !teamJoinRequestDAO.inviteByAssignedHelper(
+                                    ideaId,account.get().getUserId(),currentUserId)) {
+                                throw new SQLException("The invitation could not be saved. Reload the team and try again.");
+                            }
+                            render();
+                            toast("Invitation sent for creator approval");
+                        } catch(SQLException e) {
+                            detailError(idea,"Could not invite student: "+e.getMessage());
+                        }
+                    });
+        } catch(SQLException e) {
+            detailError(idea,"Could not load eligible students: "+e.getMessage());
+        }
+    }
+    private void removeTeamMember(Idea idea,Person member) {
+        dialog("Remove team member?",
+                member.name+" will be removed from this idea’s team.",
+                "Remove",true,null,()->{
+                    try {
+                        Integer ideaId=persistedIdeaIds.get(idea);
+                        int memberId=userDAO.findByEmail(member.email)
+                                .map(User::getUserId)
+                                .orElseThrow(()->new SQLException("The member account could not be found."));
+                        if(ideaId==null || !ideaMemberDAO.removeMemberByAssignedHelper(
+                                ideaId,memberId,currentUserId)) {
+                            throw new SQLException("The member could not be removed. Reload the team and try again.");
+                        }
+                        render();
+                        toast("Team member removed");
+                    } catch(SQLException e) {
+                        detailError(idea,"Could not remove team member: "+e.getMessage());
+                    }
+                });
+    }
     private void detailError(Idea idea,String message) {
         detail(idea);
         var failure=error();
@@ -983,8 +1050,20 @@ public class PortalApp extends Application {
             var dot=tile(tile(new Region(),GREEN,9,9),"#daf1ec",19,19);
             history.getChildren().add(row(12,dot,col(5,label(e.text(),14,INK,true),small(stamp(e)))));
         }
-        var team=panel(title("Team Members ("+i.team.size()+")"));
-        for(Person p:i.team) team.getChildren().add(row(10,avatar(p,32),grow(label(p.name,14,INK,true)),small(i.author==p?"Submitter":"Member")));
+        boolean canManageTeam=user.role==HELPER && i.helper!=null
+                && i.helper.email.equalsIgnoreCase(user.email);
+        var team=panel(row(10,title("Team Members ("+i.team.size()+")"),space(),
+                canManageTeam?primary("Invite student",()->inviteStudent(i)):new Region()));
+        for(Person p:i.team) {
+            var memberRow=row(10,avatar(p,32),grow(label(p.name,14,INK,true)),
+                    small(i.author.email.equalsIgnoreCase(p.email)?"Submitter":"Member"));
+            if(canManageTeam && p.role==STUDENT
+                    && !i.author.email.equalsIgnoreCase(p.email)) {
+                memberRow.getChildren().add(button("Remove","link","",
+                        ()->removeTeamMember(i,p)));
+            }
+            team.getChildren().add(memberRow);
+        }
         if(i.author.email.equalsIgnoreCase(user.email)) {
             try {
                 if(detailIdeaId==null) throw new SQLException("The idea could not be identified.");
