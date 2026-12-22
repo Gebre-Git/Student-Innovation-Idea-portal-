@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS comments (
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+CREATE TABLE IF NOT EXISTS team_discussion_messages (
+                                                        message_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea_id        INTEGER   NOT NULL REFERENCES ideas(idea_id),
+    author_user_id INTEGER   NOT NULL REFERENCES users(user_id),
+    message_text   TEXT      NOT NULL CHECK (length(trim(message_text)) > 0 AND length(message_text) <= 4000),
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
 CREATE TABLE IF NOT EXISTS status_history (
                                               history_id INTEGER PRIMARY KEY AUTOINCREMENT,
                                               idea_id    INTEGER     NOT NULL REFERENCES ideas(idea_id),

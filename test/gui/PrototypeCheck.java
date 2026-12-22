@@ -476,7 +476,20 @@ public class PrototypeCheck {
         snap("helper-dashboard");
         check(find(Button.class).stream().anyMatch(b->"View idea".equals(b.getText())));
         fire("View idea");
-        check(find(TextArea.class).isEmpty());
+        check(find(TextArea.class).stream().anyMatch(area->
+                area.getPromptText().startsWith("Write an update or question")));
+        String helperUpdate="I can help review the prototype this week.";
+        find(TextArea.class).stream()
+                .filter(area->area.getPromptText().startsWith("Write an update or question"))
+                .findFirst().orElseThrow().setText(helperUpdate);
+        fire("Post update");
+        try {
+            check(new dao.TeamDiscussionDAO().findByIdeaId(submittedId).stream()
+                    .anyMatch(message->message.getAuthorRole()==model.Role.HELPER
+                            && message.getMessage().equals(helperUpdate)));
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify saved helper discussion update",e);
+        }
         check(find(Label.class).stream().anyMatch(l->submitted.feedback.get(0).text().equals(l.getText())));
         snap("helper-details");
         fire("Sign out");
@@ -484,6 +497,7 @@ public class PrototypeCheck {
         app.go(MY);
         app.detail(submitted);
         check(submitted.history.size()==3 && submitted.feedback.size()==1);
+        check(find(Label.class).stream().anyMatch(label->helperUpdate.equals(label.getText())));
         snap("details");
         fire("Sign out");
         login(app.db.admin);

@@ -19,6 +19,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - Students request to join an idea team from Browse Ideas. They become members only after the idea creator approves; pending requests are saved in SQLite.
 - The idea creator can approve or decline pending requests. Only the creator can decide, and approval and membership are saved together.
 - Helpers may organize student teams only for ideas assigned to them: invite students (the creator must approve before they join), remove student members, and coordinate the group.
+- Helpers, idea creators, and team members can post attributed progress updates and questions in the persisted Team Discussion for that idea. Admins can read discussions but use the separate Admin Feedback area for review notes.
 - Helpers may not review or approve/reject ideas, assign helpers, or manage categories or account roles.
 - Admins assign helpers and retain review and account-management permissions. The super-admin can manage all account roles.
 
@@ -34,6 +35,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - The standalone JavaFX prototype checks passed for team joining and helper assignment.
 - The prototype workflow regression check passed for student join requests, creator-only approval, membership persistence, and reloading the approved team after restarting the app.
 - Assigned helpers can invite students for creator approval and remove non-creator student members; DAO checks verify that other helpers cannot modify the team and the creator cannot be removed.
+- Assigned helpers, the creator, and team members can post Team Discussion updates; unrelated students and helpers cannot post to that idea, and Admin Feedback remains separate.
 - Review workflow and DAO transaction checks passed.
 - Category and user-role UI and DAO checks passed.
 - Full role-workflow checks passed after reopening a fresh application instance, including team membership, helper assignments, reviews, feedback, categories, and roles.

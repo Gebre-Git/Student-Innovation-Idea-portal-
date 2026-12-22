@@ -6,6 +6,7 @@ import dao.IdeaDAO;
 import dao.IdeaMemberDAO;
 import dao.ReviewDAO;
 import dao.StatusHistoryDAO;
+import dao.TeamDiscussionDAO;
 import dao.TeamJoinRequestDAO;
 import dao.UserDAO;
 import database.DatabaseConnection;
@@ -20,6 +21,7 @@ import javafx.scene.layout.*;
 import javafx.stage.Stage;
 import model.Category;
 import model.Role;
+import model.TeamDiscussionMessage;
 import model.TeamMember;
 import model.TeamJoinRequest;
 import model.User;
@@ -50,6 +52,7 @@ public class PortalApp extends Application {
     final IdeaMemberDAO ideaMemberDAO=new IdeaMemberDAO();
     final ReviewDAO reviewDAO=new ReviewDAO();
     final StatusHistoryDAO statusHistoryDAO=new StatusHistoryDAO();
+    final TeamDiscussionDAO teamDiscussionDAO=new TeamDiscussionDAO();
     final TeamJoinRequestDAO teamJoinRequestDAO=new TeamJoinRequestDAO();
     final UserDAO userDAO=new UserDAO();
     final Map<Idea,Integer> persistedIdeaIds=new IdentityHashMap<>();
@@ -1020,6 +1023,60 @@ public class PortalApp extends Application {
         failure.setText(message);
         content.getChildren().add(0,panel(failure));
     }
+    private boolean canViewTeamDiscussion(Idea idea) {
+        return user.role==ADMIN
+                || idea.author.email.equalsIgnoreCase(user.email)
+                || idea.helper!=null && idea.helper.email.equalsIgnoreCase(user.email)
+                || idea.team.stream().anyMatch(member->member.email.equalsIgnoreCase(user.email));
+    }
+    private VBox teamDiscussion(Idea idea,boolean canPost) throws SQLException {
+        Integer ideaId=persistedIdeaIds.get(idea);
+        if(ideaId==null) {
+            throw new SQLException("The idea could not be identified.");
+        }
+
+        var discussion=panel(title("Team Discussion"),
+                small("Share guidance, ask questions, and post progress updates."));
+        if(canPost) {
+            var input=new TextArea();
+            input.setPromptText("Write an update or question (up to 4,000 characters)");
+            input.setWrapText(true);
+            input.setPrefRowCount(3);
+            var problem=error();
+            var post=primary("Post update",()->{
+                if(input.getText().isBlank()) {
+                    problem.setText("Write a message before posting.");
+                    return;
+                }
+                try {
+                    if(currentUserId<=0 || !teamDiscussionDAO.postMessage(
+                            ideaId,currentUserId,input.getText())) {
+                        throw new SQLException("Your message could not be posted. Check that it is under 4,000 characters.");
+                    }
+                    detail(idea);
+                    toast("Discussion update posted");
+                } catch(SQLException e) {
+                    problem.setText("Could not post update: "+e.getMessage());
+                }
+            });
+            discussion.getChildren().addAll(input,problem,row(0,space(),post),line());
+        } else {
+            discussion.getChildren().addAll(small("Read-only for administrators."),line());
+        }
+
+        List<TeamDiscussionMessage> messages=teamDiscussionDAO.findByIdeaId(ideaId);
+        if(messages.isEmpty()) {
+            discussion.getChildren().add(small("No discussion updates yet."));
+        }
+        for(TeamDiscussionMessage message:messages) {
+            String postedAt=date(message.getCreatedAt())+" "
+                    +message.getCreatedAt().format(DateTimeFormatter.ofPattern("HH:mm"));
+            discussion.getChildren().add(col(6,
+                    small(message.getAuthorName()+" · "+role(message.getAuthorRole())+" · "+postedAt),
+                    body(message.getMessage())));
+        }
+        return discussion;
+    }
     void detail(Idea i) {
         if(!i.canRead(user)) throw new IllegalArgumentException();
         shell(user.role==ADMIN?"Idea Review":"Idea Details");
@@ -1188,6 +1245,16 @@ public class PortalApp extends Application {
             if(i.feedback.isEmpty()) comments.getChildren().add(small("No feedback yet."));
             for(Event e:i.feedback) comments.getChildren().add(col(7,small(stamp(e)),body(e.text())));
             left.getChildren().add(comments);
+        }
+        if(canViewTeamDiscussion(i)) {
+            try {
+                boolean canPost=user.role==STUDENT || user.role==HELPER;
+                left.getChildren().add(teamDiscussion(i,canPost));
+            } catch(SQLException e) {
+                var failure=error();
+                failure.setText("Could not load team discussion: "+e.getMessage());
+                left.getChildren().add(panel(title("Team Discussion"),failure));
+            }
         }
         left.setMinWidth(0);
         left.setPrefWidth(1);
