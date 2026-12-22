@@ -41,7 +41,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - Category and user-role UI and DAO checks passed.
 - Full role-workflow checks passed after reopening a fresh application instance, including team membership, helper assignments, reviews, feedback, categories, and roles.
 
-Latest pushed feature code: commit `affe027` (naolejigu). Barke-D completed restart-level integration QA and added an automated regression check.
+Latest pushed feature code: commit `8fa0d4b` (Barkot Desalegn). Barke-D completed restart-level integration QA and added an automated regression check.
 
 History cleanup: Ebise's team-membership commit is now `e1adaea`, with Ebise retained as author and committer and the Copilot co-author trailer removed. The remaining `fix/compact-portal-layout` branch was also rewritten and force-pushed from `cd74ec7` to `123fa8a`; nine affected commits were rewritten, with no additional signed commits. The branch trees are unchanged.
 
