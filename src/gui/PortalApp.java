@@ -39,6 +39,7 @@ public class PortalApp extends Application {
     static final String DASH="Dashboard", MY="My Ideas", TEAMS="My Teams", BROWSE="Browse Ideas",
         SUBMIT="Submit an Idea", QUEUE="Review Queue", ALL="All Ideas", ASSIGNED="Assigned Ideas",
         USERS="Users", CATS="Categories";
+    static final String SUPER_ADMIN_EMAIL="barkoklord@gmail.com";
     static final double MAX=Double.MAX_VALUE;
     final Workspace db=new Workspace();
     final CategoryDAO categoryDAO=new CategoryDAO();
@@ -63,6 +64,7 @@ public class PortalApp extends Application {
         stage.setScene(scene);
         try {
             DatabaseConnection.initialize();
+            promoteExistingSuperAdmin();
         } catch (Exception e) {
             root.getChildren().setAll(label(
                 "Could not initialize the account database: "+e.getMessage(),16,RED,true));
@@ -643,14 +645,15 @@ public class PortalApp extends Application {
                         }
                         account=found.get();
                     }
+                    User enforcedAccount=enforceSuperAdminRole(account);
 
-                    currentUserId=account.getUserId();
+                    currentUserId=enforcedAccount.getUserId();
                     user=db.people.stream()
-                        .filter(person->person.email.equalsIgnoreCase(account.getEmail())
-                            && person.name.equals(account.getFullName())
-                            && person.role==account.getRole())
+                        .filter(person->person.email.equalsIgnoreCase(enforcedAccount.getEmail())
+                            && person.name.equals(enforcedAccount.getFullName())
+                            && person.role==enforcedAccount.getRole())
                         .findFirst()
-                        .orElseGet(()->new Person(account.getFullName(),account.getEmail(),"",account.getRole()));
+                        .orElseGet(()->new Person(enforcedAccount.getFullName(),enforcedAccount.getEmail(),"",enforcedAccount.getRole()));
                     if(!db.people.contains(user)) db.people.add(user);
                     go(DASH);
                     if(register) toast("Student account created");
@@ -1112,7 +1115,31 @@ public class PortalApp extends Application {
         }
     }
     private boolean roleIsLocked(Person person) {
-        return person==user || db.ideas.stream().anyMatch(i->i.helper==person||i.team.contains(person));
+        if(isSuperAdmin(person)) return true;
+        if(person==user) return true;
+        if(isSuperAdmin(user)) return false;
+        return db.ideas.stream().anyMatch(i->i.helper==person||i.team.contains(person));
+    }
+    private boolean isSuperAdminEmail(String email) {
+        return email!=null && email.equalsIgnoreCase(SUPER_ADMIN_EMAIL);
+    }
+    private boolean isSuperAdmin(Person person) {
+        return person!=null && isSuperAdminEmail(person.email);
+    }
+    private User enforceSuperAdminRole(User account) throws SQLException {
+        if(account==null || !isSuperAdminEmail(account.getEmail())) return account;
+        if(account.getRole()!=ADMIN) {
+            if(!userDAO.updateRole(account.getUserId(),ADMIN)) {
+                throw new SQLException("The super-admin role could not be saved.");
+            }
+            return userDAO.findById(account.getUserId()).orElseThrow(
+                    ()->new SQLException("The super-admin account could not be reloaded."));
+        }
+        return account;
+    }
+    private void promoteExistingSuperAdmin() throws SQLException {
+        var account=userDAO.findByEmail(SUPER_ADMIN_EMAIL);
+        if(account.isPresent()) enforceSuperAdminRole(account.get());
     }
     void saveUserRole(Person person,Role nextRole,Label err) {
         if(nextRole==null || roleIsLocked(person)) {

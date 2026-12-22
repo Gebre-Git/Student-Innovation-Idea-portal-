@@ -1,10 +1,18 @@
 # Student Innovation Idea Portal — Team Progress
 
 **Last updated:** December 22, 2026
+update this file when you change someting meaning full or when major functionalities are implemented
 
 ## What the project does
 
 A JavaFX desktop portal using a local SQLite database. Students can register, sign in, submit ideas, browse and filter ideas, and join teams. Admin and helper screens support idea review and helper assignment.
+
+## Super-admin configuration
+
+- The super-admin email is defined once in `src/gui/PortalApp.java` as `SUPER_ADMIN_EMAIL="barkoklord@gmail.com"`.
+- To change the super-admin, edit only that constant and restart the app.
+- An existing account with that email is promoted to `ADMIN` during startup. If the account does not exist yet, registering it normally with that email automatically promotes it to `ADMIN` at sign-in.
+- The super-admin is protected from role changes. The super-admin can use **Users** to assign any other account as `STUDENT`, `HELPER`, or `ADMIN`.
 
 ## Completed
 
@@ -14,6 +22,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - Admin review decisions, status history, and feedback/comments are saved and reloaded from SQLite.
 - Review status, history, and decision feedback are written together; new ideas save their initial submitted event.
 - Admin category additions and renames, and user-role changes, are saved in SQLite; changed roles are used at next sign-in.
+- `barkoklord@gmail.com` is protected as the super-admin. The super-admin is always restored to the `ADMIN` role, can promote or demote other users, and cannot demote their own account. Normal registration still creates `STUDENT` accounts.
 - The standalone JavaFX prototype checks passed for team joining and helper assignment.
 - Review workflow and DAO transaction checks passed.
 - Category and user-role UI and DAO checks passed.
