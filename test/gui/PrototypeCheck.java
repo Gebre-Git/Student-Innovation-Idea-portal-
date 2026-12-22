@@ -45,6 +45,26 @@ public class PrototypeCheck {
         return find(Button.class).stream().filter(b->text.equals(b.getText())).findFirst().orElseThrow(()->new AssertionError(text));
     }
     static void fire(String name) { btn(name).fire(); }
+    static HBox userRow(String email) {
+        for(Node node:app.content.getChildren()) if(node instanceof VBox panel) {
+            for(Node child:panel.getChildren()) if(child instanceof HBox row
+                    && row.getChildren().stream().anyMatch(item->item instanceof javafx.scene.control.Label label
+                            && email.equals(label.getText()))) return row;
+        }
+        throw new AssertionError("No user row for "+email);
+    }
+    @SuppressWarnings("unchecked")
+    static ComboBox<model.Role> roleBox(HBox row) {
+        return (ComboBox<model.Role>)row.getChildren().stream()
+                .filter(ComboBox.class::isInstance).findFirst().orElseThrow();
+    }
+    static Button rowButton(HBox row,String text) {
+        return (Button)row.getChildren().stream()
+                .filter(Button.class::isInstance)
+                .map(Button.class::cast)
+                .filter(button->text.equals(button.getText()))
+                .findFirst().orElseThrow();
+    }
     static void login(Workspace.Person person) {
         find(TextField.class).get(0).setText(person.email);
         find(PasswordField.class).get(0).setText(TEST_PASSWORD);
@@ -127,6 +147,58 @@ public class PrototypeCheck {
                 .map(status->model.IdeaStatus.valueOf(status.name()))
                 .findFirst()
                 .orElseThrow(()->new IllegalArgumentException("Unknown status: "+label));
+    }
+    static void checkCategoryManagement() {
+        app.go(CATS);
+        TextField add=find(TextField.class).stream()
+                .filter(field->"New category name".equals(field.getPromptText()))
+                .findFirst().orElseThrow();
+        add.setText("Portal QA Category");
+        fire("Add category");
+        try {
+            CategoryDAO categories=new CategoryDAO();
+            check(categories.findByName("Portal QA Category").isPresent());
+            app.go(CATS);
+            TextField existing=find(TextField.class).stream()
+                    .filter(field->"Portal QA Category".equals(field.getText()))
+                    .findFirst().orElseThrow();
+            existing.setText("Portal QA Category Updated");
+            HBox row=(HBox)existing.getParent();
+            rowButton(row,"Save").fire();
+            check(categories.findByName("Portal QA Category").isEmpty());
+            check(categories.findByName("Portal QA Category Updated").isPresent());
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify category management persistence",e);
+        }
+    }
+    static void checkUserRolePersistence() {
+        Workspace.Person tigist=app.db.people.stream()
+                .filter(person->person.name.equals("Tigist Girma"))
+                .findFirst().orElseThrow();
+        HBox row=userRow(tigist.email);
+        roleBox(row).getSelectionModel().select(model.Role.STUDENT);
+        rowButton(row,"Save role").fire();
+        fire("Change role");
+        try {
+            check(new UserDAO().findByEmail(tigist.email).orElseThrow().getRole()==model.Role.STUDENT);
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify saved user role",e);
+        }
+        fire("Sign out");
+        login(tigist);
+        check(app.user.role==model.Role.STUDENT);
+        fire("Sign out");
+        login(app.db.admin);
+        app.go(USERS);
+        row=userRow(tigist.email);
+        roleBox(row).getSelectionModel().select(model.Role.HELPER);
+        rowButton(row,"Save role").fire();
+        fire("Change role");
+        try {
+            check(new UserDAO().findByEmail(tigist.email).orElseThrow().getRole()==model.Role.HELPER);
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to restore the fixture helper role",e);
+        }
     }
     static void snap(String name) {
         if(Boolean.getBoolean("portal.skipScreenshots")) return;
@@ -266,8 +338,10 @@ public class PrototypeCheck {
             snap("admin-dashboard");
             fire(CATS);
             snap("categories");
+            checkCategoryManagement();
             fire(USERS);
             snap("users");
+            checkUserRolePersistence();
             fire(QUEUE);
             later(PrototypeCheck::review);
         });

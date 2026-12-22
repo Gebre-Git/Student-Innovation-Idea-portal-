@@ -414,8 +414,13 @@ public class PortalApp extends Application {
         if(storedUser.isEmpty()) {
             throw new SQLException("User not found for idea: " + userId);
         }
-        User account=storedUser.get();
-        person=db.people.stream()
+        person=personForUser(storedUser.get());
+        peopleById.put(userId,person);
+        return person;
+    }
+
+    private Person personForUser(User account) {
+        Person person=db.people.stream()
                 .filter(candidate->candidate.email.equalsIgnoreCase(account.getEmail())
                         && candidate.name.equals(account.getFullName()))
                 .findFirst()
@@ -426,25 +431,13 @@ public class PortalApp extends Application {
         } else {
             person.role=account.getRole();
         }
-        peopleById.put(userId,person);
         return person;
     }
 
     private List<Person> loadHelpers() throws SQLException {
         List<Person> helpers=new ArrayList<>();
         for(User account:userDAO.findByRole(HELPER)) {
-            Person helper=db.people.stream()
-                    .filter(candidate->candidate.email.equalsIgnoreCase(account.getEmail())
-                            && candidate.name.equals(account.getFullName()))
-                    .findFirst()
-                    .orElse(null);
-            if(helper==null) {
-                helper=new Person(account.getFullName(),account.getEmail(),"",account.getRole());
-                db.people.add(helper);
-            } else {
-                helper.role=account.getRole();
-            }
-            helpers.add(helper);
+            helpers.add(personForUser(account));
         }
         return helpers;
     }
@@ -1063,46 +1056,120 @@ public class PortalApp extends Application {
     void manage() {
         if(user.role!=ADMIN) throw new IllegalArgumentException();
         if(page.equals(CATS)){
+            List<Category> categories;
+            List<Idea> ideas;
+            try {
+                categories=categoryDAO.getAllCategories();
+                ideas=loadPersistedIdeas(ALL);
+            } catch(SQLException e) {
+                var failure=error();
+                failure.setText("Could not load categories: "+e.getMessage());
+                content.getChildren().add(panel(failure));
+                return;
+            }
             var add=input("New category name");
             var err=error();
             var list=panel(row(12,grow(add),primary("Add category",()->saveCategory(null,add.getText().strip(),err))),err,line());
-            for(String c:db.categories){
+            for(Category category:categories){
+                String nameText=category.getCategoryName();
                 var name=input("");
-                name.setText(c);
+                name.setText(nameText);
                 var problem=error();
-                long n=db.ideas.stream().filter(i->i.category.equals(c)).count();
-                var save=button("Save","","",()->saveCategory(c,name.getText().strip(),problem));
-                save.disableProperty().bind(name.textProperty().isEqualTo(c));
+                long n=ideas.stream().filter(i->i.category.equals(nameText)).count();
+                var save=button("Save","","",()->saveCategory(category,name.getText().strip(),problem));
+                save.disableProperty().bind(name.textProperty().isEqualTo(nameText));
                 list.getChildren().addAll(row(18,grow(name),width(small(n+(n==1?" idea":" ideas")),92),save),problem);
             }
             content.getChildren().add(list);
         } else {
             var list=panel(title("User roles"),body("Staff access is assigned here. Existing team members, assigned helpers and the signed-in admin keep their roles."),line());
-            for(Person p:db.people){
-                var role=combo(List.of(Role.values()),p.role);
-                var save=button("Save role","","",()->dialog("Change user role?",p.name+" will have "+role(role.getValue())+" permissions at next sign-in.","Change role",false,null,()->{
-                    p.role=role.getValue();
-                    render();
-                    toast("User role updated");
-                }));
-                role.setDisable(p==user||db.ideas.stream().anyMatch(i->i.helper==p||i.team.contains(p)));
-                save.disableProperty().bind(role.valueProperty().isEqualTo(p.role));
-                list.getChildren().add(row(14,avatar(p,36),grow(label(p.name,15,INK,true)),grow(small(p.email)),width(role,150),save));
+            List<User> accounts;
+            try {
+                loadPersistedIdeas(ALL);
+                accounts=userDAO.findAll();
+            } catch(SQLException e) {
+                var failure=error();
+                failure.setText("Could not load users: "+e.getMessage());
+                content.getChildren().add(panel(failure));
+                return;
+            }
+            if(accounts.isEmpty()) list.getChildren().add(empty("No user accounts found."));
+            for(User account:accounts){
+                Person person=personForUser(account);
+                var role=combo(List.of(Role.values()),person.role);
+                var problem=error();
+                var save=button("Save role","","",()->{
+                    Role nextRole=role.getValue();
+                    dialog("Change user role?",person.name+" will have "+role(nextRole)+" permissions at next sign-in.","Change role",false,null,
+                            ()->saveUserRole(person,nextRole,problem));
+                });
+                role.setDisable(roleIsLocked(person));
+                save.disableProperty().bind(role.valueProperty().isEqualTo(person.role));
+                list.getChildren().addAll(row(14,avatar(person,36),grow(label(person.name,15,INK,true)),
+                        grow(small(person.email)),width(role,150),save),problem);
             }
             content.getChildren().add(list);
         }
     }
-    void saveCategory(String old,String name,Label err) {
-        if(!validCategory(name)||db.categories.stream().anyMatch(s->!s.equals(old)&&s.equalsIgnoreCase(name))) {
+    private boolean roleIsLocked(Person person) {
+        return person==user || db.ideas.stream().anyMatch(i->i.helper==person||i.team.contains(person));
+    }
+    void saveUserRole(Person person,Role nextRole,Label err) {
+        if(nextRole==null || roleIsLocked(person)) {
+            err.setText("This user's role cannot be changed while they are signed in, assigned, or on a team.");
+            return;
+        }
+        try {
+            var account=userDAO.findByEmail(person.email);
+            if(account.isEmpty()) {
+                throw new SQLException("The user account could not be found.");
+            }
+            if(!userDAO.updateRole(account.get().getUserId(),nextRole)) {
+                throw new SQLException("The user role could not be saved.");
+            }
+            person.role=nextRole;
+            render();
+            toast("User role updated");
+        } catch(SQLException e) {
+            err.setText("Could not save user role: "+e.getMessage());
+        }
+    }
+    void saveCategory(Category oldCategory,String name,Label err) {
+        if(!validCategory(name)) {
             err.setText("Use a unique, specific category name of 1–50 characters.");
             return;
         }
-        if(old==null) db.categories.add(name);
-        else {
-            db.categories.set(db.categories.indexOf(old),name);
-            db.ideas.stream().filter(i->i.category.equals(old)).forEach(i->i.category=name);
+        try {
+            List<Category> categories=categoryDAO.getAllCategories();
+            boolean duplicate=categories.stream().anyMatch(category->
+                    (oldCategory==null || category.getCategoryId()!=oldCategory.getCategoryId())
+                            && category.getCategoryName().equalsIgnoreCase(name));
+            if(duplicate) {
+                err.setText("Use a unique, specific category name of 1–50 characters.");
+                return;
+            }
+            Category updated=oldCategory==null
+                    ? new Category(name)
+                    : new Category(oldCategory.getCategoryId(),name);
+            boolean saved=oldCategory==null
+                    ? categoryDAO.saveCategory(updated)
+                    : categoryDAO.updateCategory(updated);
+            if(!saved) {
+                throw new SQLException("The category could not be saved.");
+            }
+            if(oldCategory==null) {
+                db.categories.add(name);
+            } else {
+                String oldName=oldCategory.getCategoryName();
+                int index=db.categories.indexOf(oldName);
+                if(index>=0) db.categories.set(index,name);
+                else db.categories.add(name);
+                db.ideas.stream().filter(idea->idea.category.equals(oldName)).forEach(idea->idea.category=name);
+            }
+            render();
+            toast("Category saved");
+        } catch(SQLException e) {
+            err.setText("Could not save category: "+e.getMessage());
         }
-        render();
-        toast("Category saved");
     }
 }

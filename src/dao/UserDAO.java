@@ -93,6 +93,30 @@ public class UserDAO {
         }
     }
 
+    public List<User> findAll() throws SQLException {
+        String sql = """
+                SELECT user_id, full_name, email, password_hash, role, created_at
+                FROM users
+                ORDER BY full_name COLLATE NOCASE, user_id
+                """;
+        List<User> users = new ArrayList<>();
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet rows = statement.executeQuery()) {
+            while (rows.next()) {
+                users.add(new User(
+                        rows.getInt("user_id"),
+                        rows.getString("full_name"),
+                        rows.getString("email"),
+                        rows.getString("password_hash"),
+                        Role.valueOf(rows.getString("role")),
+                        LocalDateTime.parse(rows.getString("created_at").replace(' ', 'T'))
+                ));
+            }
+        }
+        return users;
+    }
+
     public List<User> findByRole(Role role) throws SQLException {
         if (role == null) {
             throw new IllegalArgumentException("Role must not be null.");
@@ -122,5 +146,19 @@ public class UserDAO {
             }
         }
         return users;
+    }
+
+    public boolean updateRole(int userId, Role role) throws SQLException {
+        if (userId <= 0 || role == null) {
+            return false;
+        }
+
+        String sql = "UPDATE users SET role = ? WHERE user_id = ?";
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, role.name());
+            statement.setInt(2, userId);
+            return statement.executeUpdate() == 1;
+        }
     }
 }
