@@ -14,6 +14,14 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - An existing account with that email is promoted to `ADMIN` during startup. If the account does not exist yet, registering it normally with that email automatically promotes it to `ADMIN` at sign-in.
 - The super-admin is protected from role changes. The super-admin can use **Users** to assign any other account as `STUDENT`, `HELPER`, or `ADMIN`.
 
+## Team and helper rules
+
+- Students may join an idea team directly from Browse Ideas. Joining is immediate, duplicate membership is avoided, and membership is saved in SQLite.
+- Helpers may organize the student team only for ideas assigned to them: add or remove student members and coordinate the group.
+- Helpers may not review or approve/reject ideas, assign helpers, or manage categories or account roles.
+- Admins assign helpers and retain review and account-management permissions. The super-admin can manage all account roles.
+- Helper-managed team roster controls are a planned feature; they are not implemented yet.
+
 ## Completed
 
 - Student accounts and submitted ideas are saved in SQLite.
@@ -24,6 +32,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - Admin category additions and renames, and user-role changes, are saved in SQLite; changed roles are used at next sign-in.
 - `barkoklord@gmail.com` is protected as the super-admin. The super-admin is always restored to the `ADMIN` role, can promote or demote other users, and cannot demote their own account. Normal registration still creates `STUDENT` accounts.
 - The standalone JavaFX prototype checks passed for team joining and helper assignment.
+- The prototype workflow regression check passed, including joining a team as a student, verifying the saved membership, and confirming membership after reopening the app.
 - Review workflow and DAO transaction checks passed.
 - Category and user-role UI and DAO checks passed.
 - Full role-workflow checks passed after reopening a fresh application instance, including team membership, helper assignments, reviews, feedback, categories, and roles.
@@ -45,7 +54,8 @@ No remote branch head contains the old target now. GitHub's read-only `refs/pull
 
 ## Remaining gaps
 
-- No known implementation gaps; an interactive smoke test against the normal local database remains.
+- Helper-managed team roster controls are not implemented; helpers cannot yet add or remove team members.
+- An interactive smoke test against the normal local database remains.
 
 ## Git and update conventions
 
