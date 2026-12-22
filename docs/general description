@@ -1,0 +1,160 @@
+# Student Innovation Idea Portal
+
+## Overview
+
+The Student Innovation Idea Portal is a desktop application for SIT students to submit, track, and collaborate on innovation ideas. Ideas currently move through group chats and informal conversations, where most are never reviewed or followed up. The portal gives each idea a record, a status, and a review process, so SIT can see what its students are producing and evaluate it fairly.
+
+The project is written in Java using object-oriented design, with a JavaFX graphical interface and an SQLite database.
+
+## Goals
+
+- Give students a place to submit ideas with a title, description, and category.
+- Let administrators review every idea, assign a helper, and approve or reject it with a recorded decision.
+- Let helpers see the ideas they are assigned to and support their students.
+- Let students browse ideas and join teams on ideas they find interesting.
+- Keep a complete record of every status change and every admin comment.
+- Enforce permissions in the application code, not just by hiding buttons.
+
+## Users and Roles
+
+The system uses role-based access control with three roles:
+
+| Role | Purpose |
+|---|---|
+| **Student** | Registers, submits ideas, browses ideas, requests to join teams, and tracks submissions and memberships. |
+| **Helper** | Sees assigned ideas, adds or removes student team members, and participates in Team Discussion. Cannot review ideas or manage accounts. |
+| **Admin** | Reviews all ideas, assigns helpers, changes statuses, approves or rejects, adds comments, and manages categories and users. |
+
+Each user has exactly one role, stored in the database. The role is set when the account is created and is not chosen at login.
+The configured super-admin has full admin access and cannot have their role changed from the UI.
+
+## Features
+
+**Login.** Users sign in with email and password. The password is stored as a hash. After login, the application opens the dashboard for the user's role.
+
+**Idea submission (students).** A student enters a title, description, and category. The idea is saved with status `SUBMITTED`, the student is recorded as the submitter, and the student is added as a team member automatically.
+
+**Categories.** The system ships with a predefined list, such as Technology & Software, Education, Healthcare, and Environment. The category dropdown also has an "Other" option. When a student chooses "Other" and types a name, the application checks for an existing category with the same name, ignoring case and extra spaces. If none exists, it adds the new category and uses it. "Other" itself is never stored as a category.
+
+**Browsing and search.** Students and admins can browse ideas and filter them by category, status, or keyword. Helpers see only ideas assigned to them.
+
+**Joining ideas (students).** A student requests to join another student's idea. The creator approves or declines before membership changes. Joining twice is blocked.
+
+**Helper assignment (admins).** Admins assign one helper to an idea from a dropdown that lists only users with the helper role. Admins can change the helper later.
+
+**Team coordination (helpers).** The assigned helper can add eligible registered students directly to the team, remove non-creator student members, and coordinate the group. Student-initiated join requests still require creator approval.
+
+**Review workflow (admins).** An admin moves an idea through its statuses, approves or rejects it, and records the decision. Rejecting an idea requires a comment explaining why.
+
+**Comments (admins).** Admins write feedback on ideas. Comments are visible to the team and the helper on that idea.
+
+**Team Discussion.** The creator, assigned helper, and team members can post attributed progress updates and questions. Admins can read the thread; official review feedback remains separate.
+
+**Status history.** Every status change is logged with the old status, the new status, the admin who made the change, and the time.
+
+**My Ideas and My Teams.** Students see the ideas they submitted, with status and helper, and the ideas they have joined.
+
+**Helper dashboard.** Helpers see their assigned ideas, team rosters, admin feedback, and Team Discussion.
+
+**Admin overview.** Admins see counts of ideas by status and a list of recent submissions.
+
+## Idea Lifecycle
+
+An idea follows a fixed path:
+
+```
+SUBMITTED → UNDER_REVIEW → APPROVED
+                         → REJECTED
+```
+
+- A new idea starts as `SUBMITTED`.
+- An admin moves it to `UNDER_REVIEW`.
+- An admin approves or rejects it. Approved and rejected ideas are final in version 1.
+- Any other move is blocked by the application workflow.
+- Every successful change writes a status history record.
+
+## Data Model
+
+The SQLite database has eight tables:
+
+| Table | Holds |
+|---|---|
+| `users` | Accounts, with email, password hash, and role. |
+| `categories` | The list of idea categories. Names are unique and ignore case. |
+| `ideas` | Each submitted idea, with its category, submitter, helper, reviewing admin, and status. |
+| `idea_members` | Which students are on which idea's team. |
+| `team_join_requests` | Student join requests and their creator decisions. |
+| `comments` | Admin feedback on each idea. |
+| `team_discussion_messages` | Attributed discussion messages from creators, helpers, and team members. |
+| `status_history` | A log of every status change. |
+
+Relationships:
+- An idea belongs to one category and one submitter.
+- An idea has at most one helper and at most one reviewing admin.
+- Students and ideas have a many-to-many relationship through `idea_members`.
+- Student join requests are tracked through `team_join_requests`.
+- An idea has many comments and many status history records.
+- An idea has many discussion messages.
+
+Some rules cannot be expressed in SQL, so the application enforces them:
+- `helper_id` must refer to a user with the helper role.
+- `reviewed_by_admin_id` and `comments.admin_id` must refer to users with the admin role.
+- `reviewed_by_admin_id` is set only when an idea is approved or rejected.
+
+## Architecture
+
+The current code is organized into these packages:
+
+| Layer | Package | Responsibility |
+|---|---|---|
+| Entry point | `Main` | Starts the JavaFX application. |
+| GUI | `gui` | Screens, user interaction, and workflow coordination. |
+| Data access | `dao` | All SQL queries. Calls the database connection. |
+| Database | `database` | Opens connections, turns on foreign keys, and runs `schema.sql`. |
+| Models | `model` | Plain data classes and enums for roles and statuses. |
+| Security | `security` | Password hashing and verification. |
+
+`PortalApp` initializes the database and coordinates UI workflows that call DAOs directly; there is no separate `service` package yet.
+
+## Technology
+
+- **Language:** Java 17 or newer (the project is built with JDK 21 or later).
+- **Interface:** JavaFX 21, styled with CSS.
+- **Database:** SQLite, accessed through JDBC.
+- **Build tool:** Maven, which downloads JavaFX and SQLite and provides the run command.
+- **Password hashing:** PBKDF2-HMAC-SHA256 with per-password random salts.
+- **Version control:** Git and GitHub, with feature branches and pull requests.
+
+## Security
+
+- Passwords are stored as PBKDF2 hashes, never as plain text.
+- Every database query uses prepared statements, which prevents SQL injection.
+- Role-specific operations use application and DAO checks; hiding a button is not the only check.
+- Foreign keys are enforced on every connection.
+
+## Scope
+
+**In version 1:**
+- Login with three roles.
+- Idea submission, browsing, and search.
+- Creator-approved student team join requests.
+- Manual helper assignment, one helper per idea.
+- Helper team coordination and Team Discussion.
+- Admin review, comments, and status history.
+- Predefined categories with custom "Other" categories.
+
+**Planned for later:**
+- Automatic or suggested helper assignment.
+- Multiple helpers per idea, which would need a separate assignment table.
+- Tracking when and by whom a helper was assigned.
+- Skill-based teammate suggestions for approved ideas.
+- Admin approval of custom categories.
+- Shared deployment across separate installations.
+
+## Open Decisions
+
+These still need the team's agreement:
+
+- Whether approving an idea requires a comment, or only rejecting does.
+- Whether an admin can reopen a rejected idea.
+- Whether an idea's category can be deleted or only renamed.
