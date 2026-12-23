@@ -72,6 +72,29 @@ CREATE TABLE IF NOT EXISTS team_discussion_messages (
     created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+CREATE TABLE IF NOT EXISTS team_milestones (
+                                               milestone_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea_id      INTEGER NOT NULL REFERENCES ideas(idea_id),
+    title        VARCHAR(200) NOT NULL CHECK (length(trim(title)) > 0),
+    goal         TEXT NOT NULL CHECK (length(trim(goal)) > 0),
+    due_date     TEXT NOT NULL,
+    status       VARCHAR(20) NOT NULL DEFAULT 'PLANNED'
+                 CHECK (status IN ('PLANNED', 'IN_PROGRESS', 'DONE')),
+    created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+CREATE TABLE IF NOT EXISTS team_action_items (
+                                                 action_item_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    milestone_id   INTEGER NOT NULL REFERENCES team_milestones(milestone_id),
+    title          VARCHAR(200) NOT NULL CHECK (length(trim(title)) > 0),
+    details        TEXT NOT NULL DEFAULT '',
+    owner_user_id  INTEGER NOT NULL REFERENCES users(user_id),
+    due_date       TEXT NOT NULL,
+    status         VARCHAR(20) NOT NULL DEFAULT 'TODO'
+                   CHECK (status IN ('TODO', 'IN_PROGRESS', 'DONE')),
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
 CREATE TABLE IF NOT EXISTS status_history (
                                               history_id INTEGER PRIMARY KEY AUTOINCREMENT,
                                               idea_id    INTEGER     NOT NULL REFERENCES ideas(idea_id),

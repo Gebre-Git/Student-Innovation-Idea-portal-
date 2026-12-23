@@ -8,6 +8,7 @@ import dao.ReviewDAO;
 import dao.StatusHistoryDAO;
 import dao.TeamDiscussionDAO;
 import dao.TeamJoinRequestDAO;
+import dao.TeamPlanDAO;
 import dao.UserDAO;
 import database.DatabaseConnection;
 import javafx.application.Application;
@@ -21,7 +22,9 @@ import javafx.scene.layout.*;
 import javafx.stage.Stage;
 import model.Category;
 import model.Role;
+import model.TeamActionItem;
 import model.TeamDiscussionMessage;
+import model.TeamMilestone;
 import model.TeamMember;
 import model.TeamJoinRequest;
 import model.User;
@@ -54,6 +57,7 @@ public class PortalApp extends Application {
     final StatusHistoryDAO statusHistoryDAO=new StatusHistoryDAO();
     final TeamDiscussionDAO teamDiscussionDAO=new TeamDiscussionDAO();
     final TeamJoinRequestDAO teamJoinRequestDAO=new TeamJoinRequestDAO();
+    final TeamPlanDAO teamPlanDAO=new TeamPlanDAO();
     final UserDAO userDAO=new UserDAO();
     final Map<Idea,Integer> persistedIdeaIds=new IdentityHashMap<>();
     Person user;
@@ -1074,6 +1078,153 @@ public class PortalApp extends Application {
         }
         return discussion;
     }
+    private boolean canManageTeamPlan(Idea idea) {
+        return user.role==STUDENT && idea.author.email.equalsIgnoreCase(user.email)
+                || user.role==HELPER && idea.helper!=null
+                && idea.helper.email.equalsIgnoreCase(user.email);
+    }
+    private VBox teamPlan(Idea idea,boolean canManage) throws SQLException {
+        Integer ideaId=persistedIdeaIds.get(idea);
+        if(ideaId==null) throw new SQLException("The idea could not be identified.");
+
+        var plan=panel(title("Team Plan"),
+                small("Track milestones and assigned work. Use Team Discussion for narrative updates."));
+        if(canManage) {
+            var milestoneTitle=input("Milestone title");
+            var milestoneGoal=new TextArea();
+            milestoneGoal.setPromptText("Goal or outcome");
+            milestoneGoal.setWrapText(true);
+            milestoneGoal.setPrefRowCount(2);
+            var milestoneDue=new DatePicker();
+            var failure=error();
+            var create=primary("Add milestone",()->{
+                if(milestoneDue.getValue()==null) {
+                    failure.setText("Choose a due date for this milestone.");
+                    return;
+                }
+                try {
+                    if(currentUserId<=0 || !teamPlanDAO.createMilestone(ideaId,currentUserId,
+                            milestoneTitle.getText(),milestoneGoal.getText(),milestoneDue.getValue())) {
+                        throw new SQLException("The milestone could not be saved. Check the title and goal.");
+                    }
+                    detail(idea);
+                    toast("Milestone added");
+                } catch(SQLException e) {
+                    failure.setText("Could not save milestone: "+e.getMessage());
+                }
+            });
+            plan.getChildren().addAll(
+                    label("Add a milestone",14,INK,true),
+                    field("Title",milestoneTitle),
+                    field("Goal",milestoneGoal),
+                    field("Due date",milestoneDue),
+                    failure,
+                    row(0,space(),create),
+                    line());
+        }
+
+        List<Person> participants=new ArrayList<>(idea.team);
+        if(idea.helper!=null && !participants.contains(idea.helper)) participants.add(idea.helper);
+        List<TeamMilestone> milestones=teamPlanDAO.findMilestonesByIdeaId(ideaId);
+        if(milestones.isEmpty()) {
+            plan.getChildren().add(small("No milestones have been added yet."));
+        }
+        DateTimeFormatter dueFormat=DateTimeFormatter.ofPattern("MMM d, yyyy",Locale.ENGLISH);
+        for(TeamMilestone milestone:milestones) {
+            var milestoneCard=col(10,
+                    row(10,wrappedTitle(milestone.title()),space(),
+                            small("Due "+milestone.dueDate().format(dueFormat))),
+                    body(milestone.goal()),
+                    small("Status: "+milestone.status()));
+            milestoneCard.setPadding(new Insets(14));
+            milestoneCard.setStyle("-fx-background-color:#f6f9f8;-fx-background-radius:10;");
+
+            if(canManage) {
+                var milestoneStatus=combo(List.of("PLANNED","IN_PROGRESS","DONE"),milestone.status());
+                var updateMilestone=button("Update status","link","",()->{
+                    try {
+                        if(!teamPlanDAO.updateMilestoneStatus(ideaId,milestone.milestoneId(),
+                                currentUserId,milestoneStatus.getValue())) {
+                            throw new SQLException("The milestone status could not be updated.");
+                        }
+                        detail(idea);
+                    } catch(SQLException e) {
+                        detailError(idea,"Could not update milestone: "+e.getMessage());
+                    }
+                });
+                milestoneCard.getChildren().add(row(8,small("Milestone progress"),
+                        milestoneStatus,updateMilestone));
+            }
+
+            List<TeamActionItem> items=teamPlanDAO.findActionItemsByMilestoneId(
+                    milestone.milestoneId());
+            if(items.isEmpty()) milestoneCard.getChildren().add(small("No action items yet."));
+            for(TeamActionItem item:items) {
+                milestoneCard.getChildren().addAll(line(),
+                        label(item.title(),14,INK,true),
+                        small(item.ownerName()+" · Due "+item.dueDate().format(dueFormat)
+                                +" · "+item.status()));
+                if(!item.details().isBlank()) milestoneCard.getChildren().add(body(item.details()));
+                if(currentUserId==item.ownerUserId() || canManage) {
+                    var itemStatus=combo(List.of("TODO","IN_PROGRESS","DONE"),item.status());
+                    var updateItem=button("Save progress","link","",()->{
+                        try {
+                            if(!teamPlanDAO.updateActionItemStatus(item.actionItemId(),
+                                    currentUserId,itemStatus.getValue())) {
+                                throw new SQLException("You may update an item only if you own it or manage this team.");
+                            }
+                            detail(idea);
+                        } catch(SQLException e) {
+                            detailError(idea,"Could not update action item: "+e.getMessage());
+                        }
+                    });
+                    milestoneCard.getChildren().add(row(8,small("Progress"),
+                            itemStatus,updateItem));
+                }
+            }
+
+            if(canManage) {
+                var itemTitle=input("Action item title");
+                var itemDetails=new TextArea();
+                itemDetails.setPromptText("Details (optional)");
+                itemDetails.setWrapText(true);
+                itemDetails.setPrefRowCount(2);
+                var owner=combo(participants,null);
+                owner.setPromptText("Choose a participant");
+                var itemDue=new DatePicker();
+                var itemFailure=error();
+                var createItem=primary("Add action item",()->{
+                    if(owner.getValue()==null || itemDue.getValue()==null) {
+                        itemFailure.setText("Choose an owner and due date for this action item.");
+                        return;
+                    }
+                    try {
+                        var storedOwner=userDAO.findByEmail(owner.getValue().email);
+                        if(currentUserId<=0 || storedOwner.isEmpty()
+                                || !teamPlanDAO.createActionItem(ideaId,milestone.milestoneId(),
+                                currentUserId,storedOwner.get().getUserId(),itemTitle.getText(),
+                                itemDetails.getText(),itemDue.getValue())) {
+                            throw new SQLException("The action item could not be saved. Confirm its owner is on this team.");
+                        }
+                        detail(idea);
+                        toast("Action item added");
+                    } catch(SQLException e) {
+                        itemFailure.setText("Could not save action item: "+e.getMessage());
+                    }
+                });
+                milestoneCard.getChildren().addAll(
+                        label("Add an action item",14,INK,true),
+                        field("Title",itemTitle),
+                        field("Details",itemDetails),
+                        field("Owner",owner),
+                        field("Due date",itemDue),
+                        itemFailure,
+                        row(0,space(),createItem));
+            }
+            plan.getChildren().add(milestoneCard);
+        }
+        return plan;
+    }
     void detail(Idea i) {
         if(!i.canRead(user)) throw new IllegalArgumentException();
         shell(user.role==ADMIN?"Idea Review":"Idea Details");
@@ -1244,6 +1395,13 @@ public class PortalApp extends Application {
             left.getChildren().add(comments);
         }
         if(canViewTeamDiscussion(i)) {
+            try {
+                left.getChildren().add(teamPlan(i,canManageTeamPlan(i)));
+            } catch(SQLException e) {
+                var failure=error();
+                failure.setText("Could not load team plan: "+e.getMessage());
+                left.getChildren().add(panel(title("Team Plan"),failure));
+            }
             try {
                 boolean canPost=user.role==STUDENT || user.role==HELPER;
                 left.getChildren().add(teamDiscussion(i,canPost));

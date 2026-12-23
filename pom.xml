@@ -75,6 +75,9 @@
                                 <java classname="dao.TeamDiscussionDAOCheck" fork="true" failonerror="true">
                                     <classpath refid="maven.test.classpath"/>
                                 </java>
+                                <java classname="dao.TeamPlanDAOCheck" fork="true" failonerror="true">
+                                    <classpath refid="maven.test.classpath"/>
+                                </java>
                                 <java classname="gui.WindowCheck" fork="true" failonerror="true">
                                     <classpath refid="maven.test.classpath"/>
                                 </java>

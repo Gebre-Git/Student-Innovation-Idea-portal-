@@ -1,6 +1,6 @@
 # Student Innovation Idea Portal — Team Progress
 
-**Last updated:** December 22, 2026
+**Last updated:** December 23, 2026
 update this file when you change someting meaning full or when major functionalities are implemented
 
 ## What the project does
@@ -21,6 +21,8 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - Helpers may organize student teams only for ideas assigned to them: add any eligible student directly, remove student members, and coordinate the group.
 - Students who request to join themselves still need the idea creator’s approval; helper-added members do not.
 - Helpers, idea creators, and team members can post attributed progress updates and questions in the persisted Team Discussion for that idea. Admins can read discussions but use the separate Admin Feedback area for review notes.
+- Idea creators and assigned helpers can create team milestones and action items, assign work to a team participant, and update milestone progress. Item owners can update their own action-item status; creators and assigned helpers can update any action item. Team members can view the plan, and narrative progress stays in Team Discussion.
+- Team plan creation and progress permissions are enforced in the DAO against persisted idea roles and membership; administrators retain read-only visibility.
 - Helpers may not review or approve/reject ideas, assign helpers, or manage categories or account roles.
 - Admins assign helpers and retain review and account-management permissions. The super-admin can manage all account roles.
 
@@ -41,6 +43,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - Category and user-role UI and DAO checks passed.
 - Full role-workflow checks passed after reopening a fresh application instance, including team membership, helper assignments, reviews, feedback, categories, and roles.
 - `mvn test` now compiles and runs the DAO checks plus JavaFX window and end-to-end workflow checks; failures fail the build.
+- Team milestones and action items persist in SQLite with due dates, owners, goals/details, and progress statuses. DAO regression checks cover persistence, participant-only ownership, manager-only creation, unauthorized updates, and progress changes; the check runs through `mvn test`.
 
 Latest pushed feature code: commit `8fa0d4b` (Barkot Desalegn). Barke-D completed restart-level integration QA and added an automated regression check.
 
