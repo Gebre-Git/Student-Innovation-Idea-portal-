@@ -29,6 +29,7 @@
     <build>
         <!-- Your code lives in src/, not src/main/java -->
         <sourceDirectory>src</sourceDirectory>
+        <testSourceDirectory>test</testSourceDirectory>
         <resources>
             <resource>
                 <directory>src</directory>
@@ -45,6 +46,46 @@
                 <configuration>
                     <mainClass>Main</mainClass>
                 </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>run-portal-checks</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <java classname="dao.ReviewDAOCheck" fork="true" failonerror="true">
+                                    <classpath refid="maven.test.classpath"/>
+                                </java>
+                                <java classname="dao.StatusHistoryDAOCheck" fork="true" failonerror="true">
+                                    <classpath refid="maven.test.classpath"/>
+                                </java>
+                                <java classname="dao.UserDAOCheck" fork="true" failonerror="true">
+                                    <classpath refid="maven.test.classpath"/>
+                                </java>
+                                <java classname="dao.TeamManagementDAOCheck" fork="true" failonerror="true">
+                                    <classpath refid="maven.test.classpath"/>
+                                </java>
+                                <java classname="dao.TeamDiscussionDAOCheck" fork="true" failonerror="true">
+                                    <classpath refid="maven.test.classpath"/>
+                                </java>
+                                <java classname="gui.WindowCheck" fork="true" failonerror="true">
+                                    <classpath refid="maven.test.classpath"/>
+                                </java>
+                                <java classname="gui.PrototypeCheck" fork="true" failonerror="true">
+                                    <classpath refid="maven.test.classpath"/>
+                                    <sysproperty key="portal.skipScreenshots" value="true"/>
+                                </java>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

@@ -40,6 +40,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - Review workflow and DAO transaction checks passed.
 - Category and user-role UI and DAO checks passed.
 - Full role-workflow checks passed after reopening a fresh application instance, including team membership, helper assignments, reviews, feedback, categories, and roles.
+- `mvn test` now compiles and runs the DAO checks plus JavaFX window and end-to-end workflow checks; failures fail the build.
 
 Latest pushed feature code: commit `8fa0d4b` (Barkot Desalegn). Barke-D completed restart-level integration QA and added an automated regression check.
 

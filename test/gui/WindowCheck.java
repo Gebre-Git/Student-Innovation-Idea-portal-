@@ -8,9 +8,20 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Region;
 import javafx.stage.Stage;
 import java.nio.file.Files;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import dao.CategoryDAO;
+import dao.IdeaDAO;
+import dao.UserDAO;
 
 /** Exercise the same scene at desktop and compact sizes without a window manager. */
 public class WindowCheck {
+    private static final CountDownLatch COMPLETED=new CountDownLatch(1);
+    private static final AtomicReference<Throwable> FAILURE=new AtomicReference<>();
+    private static int studentId;
+    private static int helperId;
+
     static void check(boolean value,String message) {
         if(!value) throw new AssertionError(message);
     }
@@ -35,6 +46,14 @@ public class WindowCheck {
         var app=new PortalApp();
         var stage=new Stage();
         app.start(stage);
+        var student=new model.User(app.db.student.name,app.db.student.email,
+                "window-check-password-hash",model.Role.STUDENT);
+        check(new UserDAO().saveUser(student),"Could not seed window-check student");
+        studentId=new UserDAO().findByEmail(student.getEmail()).orElseThrow().getUserId();
+        var helper=new model.User(app.db.helper.name,app.db.helper.email,
+                "window-check-helper-hash",model.Role.HELPER);
+        check(new UserDAO().saveUser(helper),"Could not seed window-check helper");
+        helperId=new UserDAO().findByEmail(helper.getEmail()).orElseThrow().getUserId();
         var frame=(Region)stage.getScene().getRoot();
         resize(frame,1440,900);
         var email=(TextField)app.root.lookup(".text-field");
@@ -48,7 +67,21 @@ public class WindowCheck {
         check(create.localToScene(create.getBoundsInLocal()).getMaxY()<=frame.getHeight(),
             "Registration action falls below the compact window");
         app.user=app.db.student;
+        app.currentUserId=studentId;
         app.go(PortalApp.TEAMS);
+        Platform.runLater(()->{
+            try {
+                checkTeamsAndWindow(app,stage,frame);
+            } catch(Throwable e) {
+                FAILURE.set(e);
+            } finally {
+                COMPLETED.countDown();
+                Platform.exit();
+            }
+        });
+    }
+
+    static void checkTeamsAndWindow(PortalApp app,Stage stage,Region frame) throws Exception {
         resize(frame,800,540);
         var search=(TextField)app.content.lookup(".text-field");
         check("Search ideas".equals(search.getPromptText()),"Compact search hint");
@@ -64,9 +97,14 @@ public class WindowCheck {
             check(GridPane.getRowIndex(second)==(width==1440?0:1),"Dashboard layout at "+width);
             check(cards.getBoundsInParent().getMaxY()<app.content.getChildren().get(2).getBoundsInParent().getMinY(),"Overlapping cards");
         }
-        app.user=app.db.helper;
         String longTitle="Solar charging stations for students across the library and engineering buildings";
-        app.select(PortalApp.ASSIGNED).get(0).title=longTitle;
+        int categoryId=new CategoryDAO().findByName("Education").orElseThrow().getCategoryId();
+        int ideaId=new IdeaDAO().saveIdeaAndReturnId(
+                new model.Idea(longTitle,"Window check idea",categoryId,studentId))
+                .orElseThrow();
+        check(new IdeaDAO().updateHelperId(ideaId,helperId),"Could not assign window-check helper");
+        app.user=app.db.helper;
+        app.currentUserId=helperId;
         app.go(PortalApp.DASH);
         resize(frame,800,540);
         var heading=app.content.lookupAll(".label").stream().filter(Label.class::isInstance)
@@ -88,9 +126,24 @@ public class WindowCheck {
 
     public static void main(String[] args) {
         Platform.startup(()->Platform.runLater(()->{
-            try { run(); }
-            catch(Throwable e) { e.printStackTrace(); System.exit(1); }
-            Platform.exit();
+            try {
+                run();
+            } catch(Throwable e) {
+                FAILURE.set(e);
+                COMPLETED.countDown();
+                Platform.exit();
+            }
         }));
+        try {
+            if(!COMPLETED.await(30,TimeUnit.SECONDS)) {
+                throw new AssertionError("Window checks did not complete.");
+            }
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for window checks.",e);
+        }
+        if(FAILURE.get()!=null) {
+            throw new AssertionError("Window checks failed.",FAILURE.get());
+        }
     }
 }
