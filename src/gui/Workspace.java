@@ -13,7 +13,8 @@ class Workspace {
         public String toString() { return label; }
     }
     static class Person {
-        final String name, email, password;
+        String name;
+        final String email, password;
         Role role;
         Person(String name, String email, String password, Role role) {
             this.name=name;

@@ -45,7 +45,7 @@ public class PortalApp extends Application {
     static final String INK="#172f37", MUTED="#60737d", GREEN="#067667", WHITE="#ffffff", RED="#b52e40";
     static final String DASH="Dashboard", MY="My Ideas", TEAMS="My Teams", BROWSE="Browse Ideas",
         SUBMIT="Submit an Idea", QUEUE="Review Queue", ALL="All Ideas", ASSIGNED="Assigned Ideas",
-        USERS="Users", CATS="Categories";
+        USERS="Users", CATS="Categories", PROFILE="My Profile";
     static final String SUPER_ADMIN_EMAIL="barkoklord@gmail.com";
     static final double MAX=Double.MAX_VALUE;
     final Workspace db=new Workspace();
@@ -272,7 +272,8 @@ public class PortalApp extends Application {
         return bar;
     }
     VBox identity() {
-        var name=label(user.name,14,INK,true);
+        var name=link(user.name,()->go(PROFILE));
+        name.setAccessibleText("Open profile for "+user.name);
         name.setMaxWidth(230);
         return col(1,name,small(role(user.role)));
     }
@@ -309,6 +310,7 @@ public class PortalApp extends Application {
         switch(page) {
             case DASH -> dashboard();
             case SUBMIT -> submitForm();
+            case PROFILE -> profile();
             case USERS,CATS -> manage();
             default -> listing();
         }
@@ -433,14 +435,14 @@ public class PortalApp extends Application {
 
     private Person personForUser(User account) {
         Person person=db.people.stream()
-                .filter(candidate->candidate.email.equalsIgnoreCase(account.getEmail())
-                        && candidate.name.equals(account.getFullName()))
+                .filter(candidate->candidate.email.equalsIgnoreCase(account.getEmail()))
                 .findFirst()
                 .orElse(null);
         if(person==null) {
             person=new Person(account.getFullName(),account.getEmail(),"",account.getRole());
             db.people.add(person);
         } else {
+            person.name=account.getFullName();
             person.role=account.getRole();
         }
         return person;
@@ -659,11 +661,12 @@ public class PortalApp extends Application {
 
                     currentUserId=enforcedAccount.getUserId();
                     user=db.people.stream()
-                        .filter(person->person.email.equalsIgnoreCase(enforcedAccount.getEmail())
-                            && person.name.equals(enforcedAccount.getFullName())
-                            && person.role==enforcedAccount.getRole())
+                        .filter(person->person.email.equalsIgnoreCase(enforcedAccount.getEmail()))
                         .findFirst()
-                        .orElseGet(()->new Person(enforcedAccount.getFullName(),enforcedAccount.getEmail(),"",enforcedAccount.getRole()));
+                        .orElseGet(()->new Person(enforcedAccount.getFullName(),
+                                enforcedAccount.getEmail(),"",enforcedAccount.getRole()));
+                    user.name=enforcedAccount.getFullName();
+                    user.role=enforcedAccount.getRole();
                     if(!db.people.contains(user)) db.people.add(user);
                     go(DASH);
                     if(register) toast("Student account created");
@@ -710,6 +713,103 @@ public class PortalApp extends Application {
         viewport.setFitToHeight(true);
         viewport.setStyle("-fx-padding:40 0 0 0;-fx-background-color:linear-gradient(to bottom right,#dff4ed,#f5f8f7);");
         root.getChildren().setAll(viewport);
+    }
+    void profile() {
+        if(currentUserId<=0) {
+            content.getChildren().add(panel(body("Your account could not be identified. Sign in again.")));
+            return;
+        }
+
+        User account;
+        try {
+            account=userDAO.findById(currentUserId)
+                    .orElseThrow(()->new SQLException("The signed-in account could not be found."));
+        } catch(SQLException e) {
+            var failure=error();
+            failure.setText("Could not load your profile: "+e.getMessage());
+            content.getChildren().add(panel(failure));
+            return;
+        }
+
+        var displayName=input("Your display name");
+        displayName.setText(account.getFullName());
+        var bio=new TextArea();
+        bio.setPromptText("A short introduction (up to 500 characters)");
+        bio.setWrapText(true);
+        bio.setPrefRowCount(5);
+        bio.setText(account.getBio());
+        var department=combo(User.DEPARTMENTS,account.getDepartment());
+        var currentPassword=new PasswordField();
+        currentPassword.setPromptText("Required only to change your password");
+        var newPassword=new PasswordField();
+        newPassword.setPromptText("At least 8 characters");
+        var confirmPassword=new PasswordField();
+        confirmPassword.setPromptText("Re-enter your new password");
+        var failure=error();
+        var save=primary("Save profile",()->{
+            char[] current=currentPassword.getText().toCharArray();
+            char[] next=newPassword.getText().toCharArray();
+            char[] confirmation=confirmPassword.getText().toCharArray();
+            try {
+                String name=displayName.getText().strip();
+                String biography=bio.getText().strip();
+                boolean changingPassword=current.length>0 || next.length>0 || confirmation.length>0;
+                if(name.isBlank() || name.length()>100) {
+                    failure.setText("Enter a display name of 1–100 characters.");
+                } else if(biography.length()>500) {
+                    failure.setText("Keep your bio to 500 characters or fewer.");
+                } else if(department.getValue()==null) {
+                    failure.setText("Select your department.");
+                } else if(changingPassword && current.length==0) {
+                    failure.setText("Enter your current password to change it.");
+                } else if(changingPassword && next.length<8) {
+                    failure.setText("Use at least 8 characters for your new password.");
+                } else if(changingPassword && !Arrays.equals(next,confirmation)) {
+                    failure.setText("The new passwords do not match.");
+                } else {
+                    var stored=userDAO.findById(currentUserId)
+                            .orElseThrow(()->new SQLException("The signed-in account could not be found."));
+                    if(changingPassword && !PasswordHasher.verify(current,stored.getPasswordHash())) {
+                        failure.setText("Your current password is incorrect.");
+                        return;
+                    }
+                    String updatedHash=changingPassword?PasswordHasher.hash(next):null;
+                    if(!userDAO.updateProfile(currentUserId,name,biography,
+                            department.getValue(),updatedHash)) {
+                        throw new SQLException("The profile could not be saved.");
+                    }
+                    user.name=name;
+                    go(PROFILE);
+                    toast("Profile saved");
+                }
+            } catch(SQLException | GeneralSecurityException | IllegalArgumentException e) {
+                failure.setText("Could not save your profile: "+e.getMessage());
+            } finally {
+                Arrays.fill(current,'\0');
+                Arrays.fill(next,'\0');
+                Arrays.fill(confirmation,'\0');
+                currentPassword.clear();
+                newPassword.clear();
+                confirmPassword.clear();
+            }
+        });
+        var profileForm=panel(
+                title("Your profile"),
+                body("Your name and department appear with your ideas and team activity."),
+                small("Email: "+account.getEmail()+"   ·   Role: "+role(account.getRole())),
+                field("Display name",displayName),
+                field("Bio",bio),
+                small("Keep your bio to 500 characters."),
+                field("Department",department),
+                line(),
+                label("Change password (optional)",14,INK,true),
+                field("Current password",currentPassword),
+                field("New password",newPassword),
+                field("Confirm new password",confirmPassword),
+                failure,
+                row(0,space(),save));
+        profileForm.setMaxWidth(780);
+        content.getChildren().add(profileForm);
     }
     void submitForm() {
         var name=input("Give your idea a clear title");

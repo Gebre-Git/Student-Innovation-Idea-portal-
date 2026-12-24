@@ -30,16 +30,31 @@ public class DatabaseConnection {
                 Path.of("database", "schema.sql")
         );
 
-        Connection connection = connect();
-        Statement statement = connection.createStatement();
+        try (Connection connection = connect();
+             Statement statement = connection.createStatement()) {
+            for (String sql : schema.split(";")) {
+                if (!sql.isBlank()) {
+                    statement.execute(sql);
+                }
+            }
+            ensureUserColumn(connection, "bio", "TEXT NOT NULL DEFAULT ''");
+            ensureUserColumn(connection, "department", "VARCHAR(100) NOT NULL DEFAULT 'Other'");
+        }
+    }
 
-        for (String sql : schema.split(";")) {
-            if (!sql.isBlank()) {
-                statement.execute(sql);
+    private static void ensureUserColumn(Connection connection, String column, String definition)
+            throws SQLException {
+        try (Statement statement = connection.createStatement();
+             var columns = statement.executeQuery("PRAGMA table_info(users)")) {
+            while (columns.next()) {
+                if (column.equalsIgnoreCase(columns.getString("name"))) {
+                    return;
+                }
             }
         }
 
-        statement.close();
-        connection.close();
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE users ADD COLUMN " + column + " " + definition);
+        }
     }
 }

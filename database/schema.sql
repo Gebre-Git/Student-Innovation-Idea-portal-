@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS users (
     email         VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     role          VARCHAR(10)  NOT NULL CHECK (role IN ('STUDENT', 'ADMIN', 'HELPER')),
+    bio           TEXT         NOT NULL DEFAULT '',
+    department    VARCHAR(100) NOT NULL DEFAULT 'Other',
     created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
