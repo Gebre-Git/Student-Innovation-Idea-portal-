@@ -271,11 +271,14 @@ public class PortalApp extends Application {
         }
         return bar;
     }
-    VBox identity() {
-        var name=link(user.name,()->go(PROFILE));
-        name.setAccessibleText("Open profile for "+user.name);
-        name.setMaxWidth(230);
-        return col(1,name,small(role(user.role)));
+    Button identity() {
+        var details=col(1,label(user.name,13,GREEN,true),small(role(user.role)));
+        details.setMaxWidth(230);
+        var profile=button("", "profile-identity", "", ()->go(PROFILE));
+        profile.setGraphic(row(11,avatar(user,40),details));
+        profile.setAccessibleText("Open profile for "+user.name);
+        profile.setTooltip(new Tooltip("Open profile"));
+        return profile;
     }
     void shell(String heading) {
         var date=LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy",Locale.ENGLISH));
@@ -283,8 +286,7 @@ public class PortalApp extends Application {
         divider.setStyle("-fx-background-color:#e0e7e9;");
         divider.setMaxHeight(34);
         var calendar=row(9,icon("calendar",MUTED,17),small(date));
-        var top=row(24,label(heading,24,INK,true),space(),calendar,divider,
-            row(11,avatar(user,40),identity()));
+        var top=row(24,label(heading,24,INK,true),space(),calendar,divider,identity());
         for(Node item:List.of(calendar,divider)) {
             item.visibleProperty().bind(root.widthProperty().greaterThanOrEqualTo(1240));
             item.managedProperty().bind(item.visibleProperty());

@@ -69,6 +69,11 @@ public class WindowCheck {
         app.user=app.db.student;
         app.currentUserId=studentId;
         app.go(PortalApp.TEAMS);
+        var profileIdentity=app.root.lookup(".profile-identity");
+        check(profileIdentity instanceof Button,"Profile identity should be one clickable target");
+        ((Button)profileIdentity).fire();
+        check(PortalApp.PROFILE.equals(app.page),"Profile identity should open My Profile");
+        app.go(PortalApp.TEAMS);
         Platform.runLater(()->{
             try {
                 checkTeamsAndWindow(app,stage,frame);

@@ -28,6 +28,15 @@
 .nav:hover { -fx-background-color: #214b4b; }
 .selected, .selected:hover { -fx-text-fill: white; -fx-background-color: #117b6d; -fx-font-weight: bold; }
 .click { -fx-alignment: center-left; -fx-padding: 0; -fx-font-weight: normal; }
+.profile-identity {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 8 10;
+    -fx-alignment: center-left;
+    -fx-font-weight: normal;
+}
+.profile-identity:hover { -fx-background-color: #f0f8f6; -fx-background-radius: 12; }
+.profile-identity:focused { -fx-border-color: #17aa90; -fx-border-radius: 12; }
 .panel { -fx-background-color: white; -fx-background-radius: 14; -fx-border-color: #dfe6e8; -fx-border-radius: 14; -fx-effect: dropshadow(gaussian, #132e3808, 5, 0, 0, 2); }
 .combo-box { -fx-padding: 5 6; }
 .text-input { -fx-prompt-text-fill: #728088; -fx-highlight-fill: #087968; }

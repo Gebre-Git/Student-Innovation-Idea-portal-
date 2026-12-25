@@ -44,7 +44,7 @@ A JavaFX desktop portal using a local SQLite database. Students can register, si
 - Full role-workflow checks passed after reopening a fresh application instance, including team membership, helper assignments, reviews, feedback, categories, and roles.
 - `mvn test` now compiles and runs the DAO checks plus JavaFX window and end-to-end workflow checks; failures fail the build.
 - Team milestones and action items persist in SQLite with due dates, owners, goals/details, and progress statuses. DAO regression checks cover persistence, participant-only ownership, manager-only creation, unauthorized updates, and progress changes; the check runs through `mvn test`.
-- Users can open **My Profile** by clicking their name, edit their display name and bio, select a department, and change their password after verifying the current password. Profile fields persist in SQLite, and startup upgrades existing user tables with safe defaults.
+- Users can open **My Profile** by clicking anywhere in the profile identity area (avatar, name, role, or surrounding padding), edit their display name and bio, select a department, and change their password after verifying the current password. Profile fields persist in SQLite, and startup upgrades existing user tables with safe defaults.
 
 Latest pushed feature code: commit `8fa0d4b` (Barkot Desalegn). Barke-D completed restart-level integration QA and added an automated regression check.
 
