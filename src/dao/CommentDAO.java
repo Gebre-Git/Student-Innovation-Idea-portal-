@@ -31,6 +31,7 @@ public class CommentDAO {
     }
 
     public List<Comment> getCommentsForIdea(int ideaId) throws SQLException {
+        // Show feedback in the order it was added.
         String sql = """
                 SELECT comment_id, idea_id, admin_id, comment_text, created_at
                 FROM comments

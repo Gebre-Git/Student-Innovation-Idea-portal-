@@ -50,6 +50,7 @@ public class TeamDiscussionDAO {
             throw new IllegalArgumentException("Idea ID must be positive.");
         }
 
+        // Keep the thread in conversation order; message_id resolves equal timestamps.
         String sql = """
                 SELECT d.idea_id, d.author_user_id, u.full_name, u.role,
                        d.message_text, d.created_at

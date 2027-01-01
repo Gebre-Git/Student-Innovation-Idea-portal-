@@ -13,6 +13,7 @@ import java.util.Optional;
 
 public class CategoryDAO {
     public List<Category> getAllCategories() throws SQLException {
+        // Keep category dropdowns easy to scan, regardless of capitalization.
         String sql = """
                 SELECT category_id, category_name
                 FROM categories

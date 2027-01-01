@@ -106,6 +106,7 @@ public class IdeaDAO {
     }
 
     public List<Idea> findAll() throws SQLException {
+        // Show recent ideas first and use the ID to keep equal timestamps in a stable order.
         String sql = """
                 SELECT idea_id, title, description, category_id, submitted_by_user_id,
                        helper_id, reviewed_by_admin_id, status, created_at, updated_at
@@ -120,6 +121,7 @@ public class IdeaDAO {
             throw new IllegalArgumentException("Submitter ID must be positive.");
         }
 
+        // Keep a student's newest submissions at the top, with a stable tie-breaker.
         String sql = """
                 SELECT idea_id, title, description, category_id, submitted_by_user_id,
                        helper_id, reviewed_by_admin_id, status, created_at, updated_at
@@ -135,6 +137,7 @@ public class IdeaDAO {
             throw new IllegalArgumentException("Category ID must be positive.");
         }
 
+        // Keep category results consistent with the main idea list.
         String sql = """
                 SELECT idea_id, title, description, category_id, submitted_by_user_id,
                        helper_id, reviewed_by_admin_id, status, created_at, updated_at

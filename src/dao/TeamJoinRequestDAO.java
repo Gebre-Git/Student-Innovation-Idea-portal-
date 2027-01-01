@@ -92,6 +92,7 @@ public class TeamJoinRequestDAO {
             throw new IllegalArgumentException("Idea ID must be positive.");
         }
 
+        // Older pending requests appear first so creators can review in request order.
         String sql = """
                 SELECT r.idea_id, r.user_id, u.full_name, u.email, r.status, r.requested_at
                 FROM team_join_requests r

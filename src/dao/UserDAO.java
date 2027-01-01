@@ -100,6 +100,7 @@ public class UserDAO {
     }
 
     public List<User> findAll() throws SQLException {
+        // Sort names case-insensitively; user_id makes duplicate names deterministic.
         String sql = """
                 SELECT user_id, full_name, email, password_hash, role, created_at,
                        bio, department
@@ -131,6 +132,7 @@ public class UserDAO {
             throw new IllegalArgumentException("Role must not be null.");
         }
 
+        // Use the same alphabetical order in role-specific pickers.
         String sql = """
                 SELECT user_id, full_name, email, password_hash, role, created_at,
                        bio, department

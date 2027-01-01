@@ -52,6 +52,7 @@ public class TeamPlanDAO {
             throw new IllegalArgumentException("Idea ID must be positive.");
         }
 
+        // Put upcoming deadlines first; milestone_id stabilizes ties.
         String sql = """
                 SELECT milestone_id, idea_id, title, goal, due_date, status
                 FROM team_milestones
@@ -160,6 +161,7 @@ public class TeamPlanDAO {
             throw new IllegalArgumentException("Milestone ID must be positive.");
         }
 
+        // Order work by due date so the most urgent items are easiest to find.
         String sql = """
                 SELECT a.action_item_id, a.milestone_id, a.title, a.details,
                        a.owner_user_id, u.full_name, a.due_date, a.status

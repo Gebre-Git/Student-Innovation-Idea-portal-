@@ -39,6 +39,7 @@ public class IdeaMemberDAO {
             throw new IllegalArgumentException("Idea ID must be positive.");
         }
 
+        // Preserve the order members joined; user_id resolves equal timestamps.
         String sql = """
                 SELECT idea_id, user_id, team_role, joined_at
                 FROM idea_members

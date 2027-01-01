@@ -58,6 +58,7 @@ public class StatusHistoryDAO {
             throw new IllegalArgumentException("Idea ID must be positive.");
         }
 
+        // Present the lifecycle from first event to latest, with a stable tie-breaker.
         String sql = """
                 SELECT history_id, idea_id, old_status, new_status, admin_id, changed_at
                 FROM status_history

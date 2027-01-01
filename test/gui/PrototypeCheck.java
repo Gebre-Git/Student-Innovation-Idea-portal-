@@ -434,6 +434,26 @@ public class PrototypeCheck {
     }
     static void review() {
         snap("queue");
+        List<model.Idea> expectedQueue;
+        try {
+            expectedQueue=new ArrayList<>(new IdeaDAO().findAll().stream()
+                    .filter(idea->idea.getStatus().equals(model.Idea.STATUS_SUBMITTED)
+                            || idea.getStatus().equals(model.Idea.STATUS_UNDER_REVIEW))
+                    .toList());
+        } catch(Exception e) {
+            throw new RuntimeException("Unable to verify review queue ordering",e);
+        }
+        Collections.reverse(expectedQueue);
+        VBox results=(VBox)app.content.getChildren().get(1);
+        var displayedTitles=new ArrayList<String>();
+        for(int index=1;index<results.getChildren().size();index++) {
+            VBox card=(VBox)results.getChildren().get(index);
+            HBox heading=(HBox)card.getChildren().get(0);
+            displayedTitles.add(((Label)heading.getChildren().get(1)).getText());
+        }
+        check(displayedTitles.equals(expectedQueue.stream().map(model.Idea::getTitle).toList()));
+        // The queue is oldest-first, so filter for this test's newly submitted idea.
+        find(TextField.class).get(0).setText(submitted.title);
         fire("Review idea");
         var helpers=find(ComboBox.class).get(0);
         check(helpers.getItems().size()==2);

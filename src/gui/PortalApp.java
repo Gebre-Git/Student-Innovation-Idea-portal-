@@ -916,6 +916,7 @@ public class PortalApp extends Application {
         content.getChildren().add(counts);
         for(String view:List.of(QUEUE,ALL)){
             var items=new ArrayList<>(loadPersistedIdeas(view));
+            // The review queue is processed FIFO; recent submissions stay newest-first.
             if(view.equals(QUEUE)) Collections.reverse(items);
             var v=panel(row(10,title(view.equals(QUEUE)?QUEUE:"Recent Submissions"),small(view.equals(QUEUE)?"Oldest first":"Newest first"),space(),link("View all",()->go(view))));
             v.setSpacing(15);
@@ -968,9 +969,11 @@ public class PortalApp extends Application {
             keyword=search.getText();
             category=cats.getValue();
             status=states.getValue();
-            var items=sourceIdeas.stream().filter(i->(category.equals("All categories")||category.equals(i.category))
+            var items=new ArrayList<>(sourceIdeas.stream().filter(i->(category.equals("All categories")||category.equals(i.category))
                 && (status.equals("All statuses")||status.equals(i.status.label))
-                && (i.title+" "+i.description+" "+i.author.name).toLowerCase(Locale.ROOT).contains(keyword.strip().toLowerCase(Locale.ROOT))).toList();
+                && (i.title+" "+i.description+" "+i.author.name).toLowerCase(Locale.ROOT).contains(keyword.strip().toLowerCase(Locale.ROOT))).toList());
+            // IdeaDAO returns newest first; keep the filtered review queue oldest first.
+            if(page.equals(QUEUE)) Collections.reverse(items);
             results.getChildren().setAll(small(items.size()+(items.size()==1?" idea":" ideas")));
             if(items.isEmpty()) results.getChildren().add(panel(empty(sourceIdeas.isEmpty()?"No ideas here yet.":"No matching ideas. Try another keyword or reset the filters.")));
             for(Idea i:items){
