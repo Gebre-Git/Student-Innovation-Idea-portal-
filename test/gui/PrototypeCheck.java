@@ -302,6 +302,7 @@ public class PrototypeCheck {
         seedAccounts();
         seedIdeas();
         checkIdeaMemberDAO();
+        checkTeamRosterOrdering();
         snap("sign-in");
         fire("Sign in");
         snap("validation");
@@ -331,6 +332,16 @@ public class PrototypeCheck {
         } catch(Exception e) {
             throw new RuntimeException("Unable to verify team membership persistence",e);
         }
+    }
+    static void checkTeamRosterOrdering() {
+        Workspace.Idea idea=app.db.ideas.stream()
+                .filter(candidate->candidate.team.size()>1)
+                .findFirst().orElseThrow();
+        List<String> expected=idea.team.stream()
+                .map(person->person.name)
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .toList();
+        check(app.members(idea).equals(String.join(", ",expected)));
     }
     static void browse() {
         snap("browse");

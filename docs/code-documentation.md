@@ -114,7 +114,7 @@ List order is specified in the database queries instead of relying on SQLite's u
 - Discussion messages and status history are chronological, with IDs as tie-breakers.
 - Comments are loaded in creation order; the idea details view reverses them so latest feedback is convenient to access.
 - Milestones and action items are ordered by earliest due date.
-- Team members are ordered by join time.
+- Membership records are retrieved by join time; displayed team names and action-item owner choices are alphabetical.
 
 The full review queue was adjusted to match the dashboard's “Oldest first” label. These orders are now noted next to the relevant query/reversal in the code.
 

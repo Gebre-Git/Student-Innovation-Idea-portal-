@@ -48,6 +48,9 @@ public class PortalApp extends Application {
         USERS="Users", CATS="Categories", PROFILE="My Profile";
     static final String SUPER_ADMIN_EMAIL="barkoklord@gmail.com";
     static final double MAX=Double.MAX_VALUE;
+    private static final Comparator<Person> PERSON_NAME_ORDER=Comparator
+            .comparing((Person person)->person.name,String.CASE_INSENSITIVE_ORDER)
+            .thenComparing(person->person.email,String.CASE_INSENSITIVE_ORDER);
     final Workspace db=new Workspace();
     final CategoryDAO categoryDAO=new CategoryDAO();
     final CommentDAO commentDAO=new CommentDAO();
@@ -512,7 +515,7 @@ public class PortalApp extends Application {
             var r=row(14,symbol(i),grow(text));
             if(team) {
                 HBox faces=row(-7);
-                for(Person p:i.team.stream().limit(3).toList()){
+                for(Person p:i.team.stream().sorted(PERSON_NAME_ORDER).limit(3).toList()){
                     var a=avatar(p,30);
                     a.setStyle(a.getStyle()+"-fx-border-color:white;-fx-border-width:2;-fx-border-radius:30;");
                     faces.getChildren().add(a);
@@ -926,7 +929,10 @@ public class PortalApp extends Application {
             content.getChildren().add(v);
         }
     }
-    String members(Idea i) { return i.team.stream().map(p->p.name).collect(Collectors.joining(", ")); }
+    String members(Idea i) {
+        return i.team.stream().sorted(PERSON_NAME_ORDER)
+                .map(p->p.name).collect(Collectors.joining(", "));
+    }
     void listing() {
         boolean persistedView=Set.of(MY,TEAMS,BROWSE,QUEUE,ALL,ASSIGNED).contains(page);
         List<Idea> sourceIdeas;
@@ -1230,6 +1236,7 @@ public class PortalApp extends Application {
 
         List<Person> participants=new ArrayList<>(idea.team);
         if(idea.helper!=null && !participants.contains(idea.helper)) participants.add(idea.helper);
+        participants.sort(PERSON_NAME_ORDER);
         List<TeamMilestone> milestones=teamPlanDAO.findMilestonesByIdeaId(ideaId);
         if(milestones.isEmpty()) {
             plan.getChildren().add(small("No milestones have been added yet."));
