@@ -4,6 +4,12 @@ This guide describes the code and how its main parts work together. The project 
 
 **GitHub repository:** [Gebre-Git/Student-Innovation-Idea-portal-](https://github.com/Gebre-Git/Student-Innovation-Idea-portal-)
 
+> **Instructor feedback — grading focus**
+>
+> Our group's recorded recommendation is to make lists easier to follow by ordering them clearly and consistently: ideas by submission date, names alphabetically, and team work by due date. This is the group's recollection, not a word-for-word transcript.
+>
+> The implementation and code examples below show how we addressed this recommendation.
+
 ## What the application does
 
 The portal has three roles:
@@ -102,27 +108,70 @@ The schema defines ten tables:
 
 Prepared statements are used for query values. SQL constraints enforce structural rules such as allowed roles/statuses and valid references. Application/DAO checks enforce additional workflow rules, including who may review an idea or manage its team.
 
-## Ordering of lists
+## Instructor recommendation and implemented changes
 
-List order is specified in the database queries instead of relying on SQLite's unspecified natural row order:
+This is the main grading-related feedback recorded by the group:
 
-- Categories are alphabetical, without case affecting order.
-- User names are alphabetical, without case affecting order; user ID resolves duplicate names.
-- Ideas are newest first; idea ID resolves matching timestamps.
-- The admin review queue is oldest first, so pending work is considered in submission order. The dashboard and full queue use the same order.
-- Team join requests are oldest first.
-- Discussion messages and status history are chronological, with IDs as tie-breakers.
-- Comments are loaded in creation order; the idea details view reverses them so latest feedback is convenient to access.
-- Milestones and action items are ordered by earliest due date.
-- Membership records are retrieved by join time; displayed team names and action-item owner choices are alphabetical.
+> Make lists easier to follow by ordering them clearly and consistently. Show ideas by submission date, names alphabetically, and team work by due date.
 
-The full review queue was adjusted to match the dashboard's “Oldest first” label. These orders are now noted next to the relevant query/reversal in the code.
+The project applies that recommendation according to what each list is for:
 
-### Presentation feedback: what we inferred
+- **Idea lists:** `IdeaDAO` orders submissions newest first by `created_at`, using `idea_id` as a stable tie-breaker. The admin review queue is the intentional exception: it is oldest first so pending work is handled in submission order. The dashboard preview and full queue now agree.
+- **Names:** users and categories are sorted alphabetically without case affecting order. Team roster names and the action-item owner choices are also sorted alphabetically; email provides a stable tie-breaker for identical person names.
+- **Team work:** milestones and action items are ordered by earliest due date, with their IDs breaking ties.
+- **Other activity lists:** requests are shown in request order; discussion and status history are chronological; comments are loaded in creation order and the latest feedback is made convenient to access in the idea detail view.
 
-The exact instructor comment was not provided in writing. Based on the group's note that it concerned list ordering, a reasonable interpretation is: **“Make the order of each list clear and consistent, and make the review queue process older submissions first.”** This is an anticipated paraphrase, not a quotation attributed to the instructor.
+The review-queue consistency fix and team-name sorting are in `PortalApp`. The due-date ordering is in `TeamPlanDAO`; alphabetical user/category ordering is in their DAOs.
 
-The code already specified meaningful order for most lists. The full admin queue was the inconsistency: its dashboard preview was oldest-first, while its full list inherited newest-first ordering. The full list now reverses the filtered queue to match the dashboard. If the instructor specified a different order during the presentation, use that exact direction when revising the list.
+### Relevant code snippets
+
+Names use one comparator wherever team participants are displayed or selected:
+
+```java
+private static final Comparator<Person> PERSON_NAME_ORDER = Comparator
+        .comparing((Person person) -> person.name, String.CASE_INSENSITIVE_ORDER)
+        .thenComparing(person -> person.email, String.CASE_INSENSITIVE_ORDER);
+```
+
+The dashboard and full queue keep their intended submission order. `IdeaDAO` supplies newest first; reversing the filtered queue makes older pending items appear first:
+
+```java
+if (page.equals(QUEUE)) {
+    Collections.reverse(items);
+}
+```
+
+The plan queries order by due date:
+
+```sql
+ORDER BY due_date, milestone_id
+```
+
+```sql
+ORDER BY a.due_date, a.action_item_id
+```
+
+`PrototypeCheck` verifies the full review-queue ordering and alphabetic team roster display. Run `mvn test` to run these checks with the DAO and GUI regression checks.
+
+## Team contributions reflected in Git history
+
+This table summarizes representative commits, not every task or review each member performed. It is based on commit subjects and the project progress report; shared features also required integration across the group.
+
+| Team member / Git author | Work represented in the history | Example commits |
+|---|---|---|
+| **Barke-D** (some commits appear as **Barkot Desalegn**) | Initial Java package/DAO/database setup; idea submission and persisted lists; creator-approved join requests; role and super-admin protections; integration checks; recent list-order improvement. | `c30edba`, `9737dc6`, `d859262`, `eb5e9ac`, `22bc316` |
+| **Gebremariam Birhanu** | Role-based JavaFX prototype and mockups; campus artwork, responsive layouts and window controls; comment persistence and later UI refinements. | `fbc93b8`, `640cf22`, `564c374`, `acc2c44`, `123fa8a` |
+| **naolejigu** | Category model/DAO and category/role persistence; milestone and action tracking; Maven regression-check setup. | `4f9b262`, `affe027`, `b56c87b`, `7489963` |
+| **EbiseSoboka** | Account registration/sign-in persistence; idea model and DAO work; review decisions/feedback; helper team management and Team Discussion. | `75bc83d`, `308361b`, `0e11184`, `738134b`, `f309b82` |
+| **MulugetaDejene** | User model/DAO; PBKDF2 password hashing; status-history persistence; team membership and helper-assignment persistence. | `aa6ce37`, `f112058`, `26a0e17`, `2f6f67e`, `589ebb3` |
+
+### Project timeline from the commits
+
+- **November 28–29:** package layout, JavaFX/Maven startup, database connection, schema, models, and DAO foundation.
+- **December 15–18:** account/password flows, idea persistence, role-based GUI prototype, comments, team membership, and status history.
+- **December 22–23:** review and team workflows, category/role persistence, discussion, milestones/action items, and restart-level regression checks.
+- **December 24–27:** profile editing, responsive UI refinements, and contributor-history updates.
+- **January 1:** list-order consistency work and project documentation.
 
 ## Security overview
 
